@@ -5,6 +5,24 @@ changing anything that touches sending.
 
 ---
 
+## 30 NOVEMBER — THE SIX WATCH PAGES ACTUALLY LANDED, AND THE BOX IS 2 GB
+
+**The 27 Nov "added as WATCH" entry below was premature:** none of the six reached the database
+(0 rows; no `target.added` audit row since 26 Aug). Re-added 30 Nov from the hosted `/targets`
+"Add targets" form ("5 of 5 added"); @etbrandequity landed in the default fleet and was moved with
+`pnpm ig:set-category marketing target etbrandequity --run`. First pass: etbrandequity 25 posts / 7
+paid, missmalini 12/5, filmfare 25/3, bollywoodbubble 25/0, **yogenshah_s and zoomtv 0** (re-check;
+if still 0, the official read cannot reach them — likely not business/creator accounts).
+**Note the form's dropdown DEFAULTS to "A company to message"** — switch it to WATCH for a watch page.
+
+**`/analytics` "This page couldn't load"** was a `499` (browser gave up) on a cold render while the
+1 GB box had paged the web process out (88 MB resident); the reload returned 200. The
+`transformAlgorithm is not a function` log line is the aborted stream; `Server Reference ID …
+Received "x"` lines are internet scanners, refused. **Fix: Linode resized to 2 GB (Sudhanshu, 30 Nov)**;
+all processes back online. The web tier stays ONE worker until the next full `deploy.sh`, which
+re-derives two from the RAM. **Still open:** no new prospect has been created since 22 Oct, including
+the three days after `embedReads` went on.
+
 ## 27 NOVEMBER — "MAKE IT 20 PER PROFILE": A PER-PAGE DAILY CAP, IN FORCE
 
 Asked (Sudhanshu) after being told `fleetMaxPerDay` = 20 is for all pages together. There was no
