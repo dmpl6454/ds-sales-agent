@@ -112,9 +112,38 @@ const OPEN_ROW_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
  */
 const doorRefusals = createFailureMemory()
 
+/**
+ * ── RECIPIENTS WHOSE PROFILE IS GONE, RESTED FOR A DAY (21 Nov 2026) ─────────────────────
+ *
+ * MEASURED on the sending Mac (build 1a47e2b): the same two lines every half hour, 96-97
+ * "thread unreadable" a day on 19-20 Nov — totalfilmii→rakeshmadha1 and
+ * bollywoodpaparazzii→rakeshmadha1, the profile reading "Sorry, this page isn't available".
+ * readThread.ts already refuses the inbox route for a dead page (unreadable, never "no reply"),
+ * so `replyCheckedAt` is never stamped and `openConversations` re-selects both pairs first on
+ * every run: ~96 Chrome launches a day on revenue profiles, and 2 of the 4 deep reads spent on
+ * a page that does not exist. `doorRefusals`' shape exactly; the page-gone outcome never reached it.
+ *
+ * RECIPIENT scope, not pair (rule 19): a dead page is a fact about WHO, so one page finding it
+ * spares every other page of the ring the same drive — including later in the SAME run.
+ *
+ * 24 hours, in-process, never a verdict. The send path rests a `profile-gone` recipient for
+ * PROFILE_GONE_RECHECK_DAYS (7) — but that rests on a recorded park and an anonymous probe before
+ * any drive. This memory records nothing and a restart forgets it, so it is held to the shared
+ * day: one read a day per dead recipient instead of ~96, and a page that comes back (a rename
+ * reverted, a deactivation undone) is read again within a day without anyone running a command.
+ * Nothing is retired, nothing is stamped, nothing is written. Rested pairs are COUNTED into
+ * `deferred`. A successful read of that recipient forgets it — housekeeping only: a rested
+ * recipient is never read inside its day, and an expired entry already competes normally.
+ * MUTATION (applied, seen red, restored): deleting `deadPages.note(...)` fails
+ * tests/reply-sweep-dead-page.test.ts. The just-in-time read
+ * before a follow-up does not consult this, for the same reason it ignores `doorRefusals`.
+ */
+const deadPages = createFailureMemory()
+
 /** Test seam: module state would otherwise leak between cases in one suite process. */
 export function resetReplySweepMemory(): void {
   doorRefusals.reset()
+  deadPages.reset()
 }
 
 /**
@@ -284,7 +313,7 @@ export type ConversationResult =
    * `doorRefused`: the inbox route opened a conversation that could not be confirmed as this
    * recipient's (audit C1). The sweep rests the pair on it — see `doorRefusals`.
    */
-  | { status: 'unreadable'; detail: string; doorRefused?: true }
+  | { status: 'unreadable'; detail: string; doorRefused?: true; pageGone?: true }
   /**
    * The thread opened and was read, and what came back was provably not all of it. A HOLD,
    * never a "no reply": `replyCheckedAt` is not stamped, exactly as for `unreadable`.
@@ -419,6 +448,8 @@ export async function checkConversation(args: {
       return { status: 'incomplete', detail: result.detail ?? 'did not see the whole conversation' }
     }
     if (result.doorRefused) return { status: 'unreadable', detail: result.detail ?? result.reason, doorRefused: true }
+    // The recipient's page is gone: still only unreadable — the sweep RESTS on it, writes nothing.
+    if (result.pageGone) return { status: 'unreadable', detail: result.detail ?? result.reason, pageGone: true }
     return { status: 'unreadable', detail: result.detail ?? result.reason }
   }
 
@@ -1356,6 +1387,9 @@ export async function checkForReplies(): Promise<ReplyCheckSummary> {
       count: doorResting,
     })
   }
+  /* Pairs skipped because their RECIPIENT's page was found gone (`deadPages`) — counted here as
+     they are passed, since one finding inside this run spares the recipient's other pairs too. */
+  let deadResting = 0
 
   for (const c of candidates) {
     const pairKey = `${c.senderHandle}→${c.targetHandle}`
@@ -1368,6 +1402,11 @@ export async function checkForReplies(): Promise<ReplyCheckSummary> {
       break
     }
 
+    if (deadPages.isCoolingOff(c.targetId)) {
+      deadResting += 1
+      continue
+    }
+
     if (checked >= MAX_REPLY_CHECKS_PER_RUN) {
       /**
        * The remaining conversations are DEFERRED, and that is reported rather than logged
@@ -1375,7 +1414,7 @@ export async function checkForReplies(): Promise<ReplyCheckSummary> {
        * guard the sweep is actually providing — and it is why the just-in-time check
        * exists, since the ones about to be written to no longer depend on this budget.
        */
-      const remaining = candidates.length - candidates.indexOf(c) + doorResting
+      const remaining = candidates.length - candidates.indexOf(c) + doorResting + deadResting
       log.step('reply check cap reached — the rest wait for the next run or for their own send', {
         cap: MAX_REPLY_CHECKS_PER_RUN,
         deferred: remaining,
@@ -1412,7 +1451,7 @@ export async function checkForReplies(): Promise<ReplyCheckSummary> {
         repliesFound,
         unreadable,
         incomplete,
-        deferred: candidates.length - candidates.indexOf(c) - 1 + doorResting,
+        deferred: candidates.length - candidates.indexOf(c) - 1 + doorResting + deadResting,
         outcomes,
       }
     }
@@ -1421,11 +1460,17 @@ export async function checkForReplies(): Promise<ReplyCheckSummary> {
       outcomes.push({ pairKey, status: 'unreadable', detail: result.detail })
       // The door refused: rest this pair a day, or it takes a budget slot every run.
       if (result.doorRefused) doorRefusals.note(c.pairId)
+      // The recipient's page is gone: rest the RECIPIENT a day, for every page of the ring.
+      if (result.pageGone) {
+        deadPages.note(c.targetId)
+        log.step('recipient profile is gone — its conversations rest a day, nothing recorded', { target: c.targetHandle })
+      }
       continue
     }
     // Every other outcome means the door opened onto this recipient's thread — forget any
-    // earlier refusal so the pair competes normally again.
+    // earlier refusal so the pair competes normally again, and the page plainly exists.
     doorRefusals.clear(c.pairId)
+    deadPages.clear(c.targetId)
     if (result.status === 'incomplete') {
       incomplete += 1
       outcomes.push({ pairKey, status: 'incomplete', detail: result.detail })
@@ -1439,7 +1484,8 @@ export async function checkForReplies(): Promise<ReplyCheckSummary> {
     outcomes.push({ pairKey, status: 'no-reply', detail: result.detail })
   }
 
-  return { checked, repliesFound, unreadable, incomplete, deferred: doorResting, outcomes, inboxesScanned: inbox.scanned, inboxRepliesRecorded: inbox.recorded, inboxUnmatched: inbox.unmatched }
+  if (deadResting > 0) log.step('conversations resting because the recipient profile is gone — retried after a day', { count: deadResting })
+  return { checked, repliesFound, unreadable, incomplete, deferred: doorResting + deadResting, outcomes, inboxesScanned: inbox.scanned, inboxRepliesRecorded: inbox.recorded, inboxUnmatched: inbox.unmatched }
 }
 
 // ── the just-in-time check, before a follow-up goes out ─────────────────────

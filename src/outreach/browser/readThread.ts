@@ -90,6 +90,12 @@ export type ReadThreadResult =
        */
       doorRefused?: true
       /**
+       * Set when the recipient's own profile reads "Sorry, this page isn't available" — the
+       * account is deleted, deactivated or renamed. Still `unreadable`, never a verdict: the sweep
+       * only RESTS the recipient on it (replyCheck.ts `deadPages`), it writes nothing (21 Nov 2026).
+       */
+      pageGone?: true
+      /**
        * What an INCOMPLETE read did see. A partial read may never vouch for silence, but a
        * reply it has in hand is a fact:  answered the 1 Sept first touch,
        * three reads on 2-3 Sept came back "saw 0 of 1" and each discarded the bubble they
@@ -602,6 +608,7 @@ export async function openAndReadThread(
           ok: false,
           reason: 'unreadable',
           detail: 'the profile page reads "Sorry, this page isn\'t available" — not opened through the inbox',
+          pageGone: true,
         }
       }
       // Blocker 4: a profile with no door at all still has a conversation worth reading —

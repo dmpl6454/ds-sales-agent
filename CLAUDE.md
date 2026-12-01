@@ -5,6 +5,29 @@ changing anything that touches sending.
 
 ---
 
+## 21 NOVEMBER — THE REPLY SWEEP RE-READ A DELETED PAGE EVERY HALF HOUR
+
+**MEASURED on the sending Mac (Mac Studio, build 1a47e2b):** `watch.error.log` carried
+*"could not read thread — NOT recording as checked … target=rakeshmadha1 reason=unreadable
+detail=the profile page reads "Sorry, this page isn't available""* for two pages (totalfilmii,
+bollywoodpaparazzii) every 30 minutes; `scripts/check-sending.sh` section T counted 96–97 unreadable
+reads a day on 19–20 Nov. Each was a Chrome launch on a revenue profile, and it took 2 of the 4 deep
+reads per run. readThread.ts recognised the dead page but set no marker, so the sweep's existing
+rest (`doorRefusals`, audit C1) never saw it and the never-checked pair ranked first every run.
+
+**Now:** readThread returns `pageGone: true` beside `unreadable`; `checkConversation` carries it; the
+sweep rests the RECIPIENT (rule 19 — a dead page is a fact about who, so one page's finding spares the
+others, inside the same run too) for **24 h** in-process (`deadPages`, `createFailureMemory`), counted
+into `deferred`. Still never a verdict: no `replyCheckedAt` stamp, no retirement, nothing written; a
+restart forgets it. Not 7 days like the send path's `profile-gone` park, because that one rests on a
+recorded park plus an anonymous probe, and this records nothing. The just-in-time read before a
+follow-up is unchanged. Test: `tests/reply-sweep-dead-page.test.ts`, mutation-checked on `note(...)`.
+Suite 3,631 / 3,633 (the two offline `route-rule` timeouts), typecheck clean. **Not deployed when
+written** — ships only in a DMG built on the Mac (`scripts/mac-build-dmg.sh <commit>`), per the
+18 November update procedure. The operator is retiring @rakeshmadha1 by hand regardless.
+
+---
+
 ## 17 OCTOBER — ONE MISSING MAC JAMMED THE QUEUE
 
 **MEASURED on the box, ~05:40 IST:** zero sends since 16 Oct ~10:00 UTC. `activeDevice` = DMPLs
