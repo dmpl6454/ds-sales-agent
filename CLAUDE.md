@@ -32,7 +32,8 @@ so the 27 Nov "switch went on" was never in the database (or was removed with no
 **AND THE SWITCH ALONE WOULD NOT HAVE ADMITTED ANYONE (1 Dec):** `enrichHandle` only asked the embed page when the
 feed's reply was a THROTTLE (429/401, or a 403 carrying `require_login`), and the badge door's 403s are bare. A bare 403
 now asks the embed page too, without closing the feed gate. Bounded by the embed door's 40/hour, 2 s spacing and
-proof. Mac-side only, so it needs a new Mac image.
+proof. Mac-side only, so it needs a new Mac image. **Installed 1 Dec:** the Mac Studio reports `.version`
+dc6b6ea (Sudhanshu). Whether the badge door now admits anyone is not yet measured.
 
 ## 27 NOVEMBER — "MAKE IT 20 PER PROFILE": A PER-PAGE DAILY CAP, IN FORCE
 
