@@ -86,8 +86,8 @@ export interface HandleEnrichment {
  * prospect's birth all stopped: nothing could add a company, for six weeks. MEASURED 26 Nov from the Mac Studio:
  * `/<handle>/embed/` still answers a visitor with no login and ties "is_verified" to the asked username.
  *
- * So the two exits where the feed REFUSED — its gate is closed, or it answered with a throttle — now ask
- * `readProfileEmbed`. Only those two: a dead handle (404), an identity mismatch and a timeout are the feed's own
+ * So the exits where the feed REFUSED — its gate is closed, it answered with a throttle, or (1 Dec 2026) a bare
+ * 403 — now ask `readProfileEmbed`. Only those: a dead handle (404), an identity mismatch and a timeout are the feed's own
  * answers and stay exactly as they were. Three outcomes come back:
  *
  *   not asked    the switch is off, or this is the server. Returns null and the caller reports the feed's refusal
@@ -184,6 +184,16 @@ export async function enrichHandle(handle: string): Promise<HandleEnrichment> {
       const text = await res.text().catch(() => '')
       if (isThrottleResponse(res.status, text)) {
         anonGateRecordThrottle('profile', res.status)
+        const embed = await viaEmbed(h, empty)
+        if (embed) return embed
+      } else if (res.status === 403) {
+        /* A BARE 403 IS ASKED OF THE EMBED PAGE TOO (1 Dec 2026), WITHOUT CLOSING THE FEED GATE.
+           It was treated as one gated account's own answer, so the embed page was never asked. MEASURED on the Mac
+           Studio, 1 Dec: the badge door's feed lookups answered `HTTP 403` 10 of 10, @aliabhatt among them — a
+           refusal of this address, not of ten accounts — so with `embedReads` on, nothing was admitted. It is not
+           recorded as a throttle (a gated account can also 403, and one account must not close the door for every
+           handle); the embed door's own ceiling, spacing and proof bound what this asks. With the door not asking
+           (switch off, the server) the result is byte for byte the old one. */
         const embed = await viaEmbed(h, empty)
         if (embed) return embed
       }

@@ -103,10 +103,17 @@ describe('only a refusal by the feed sends the question to the embed page', () =
     expect(embedMock).not.toHaveBeenCalled()
   })
 
-  it('a 403 that is not the login wall is one account’s answer', async () => {
+  /* Changed 1 Dec 2026: a bare 403 was "one gated account's answer" and never reached the embed page. On the Mac it
+     was 10 of 10 lookups, real accounts among them — so it IS asked now, but it never closes the feed gate. */
+  it('a bare 403 asks the embed page but does not close the feed gate', async () => {
     feedAnswers(403, 'forbidden')
-    await enrichHandle('gated')
-    expect(embedMock).not.toHaveBeenCalled()
+    const e = await enrichHandle('gated')
+    expect(embedMock).toHaveBeenCalledWith('gated')
+    expect(e).toEqual({
+      handle: 'gated', reachable: false, accountType: null, isVerified: null, followers: null, fullName: null,
+      reason: 'HTTP 403', status: 403, source: null,
+    })
+    expect(anonGateCheck('profile').ok).toBe(true)
   })
 })
 
@@ -120,6 +127,19 @@ describe('with the embed door asking', () => {
       handle: 'netflix_in', reachable: true, accountType: null, isVerified: true, followers: 6734504, fullName: 'Netflix India',
       reason: null, status: null, source: 'embed',
     })
+  })
+
+  it('a bare 403 is answered from the embed page, and the feed gate stays open', async () => {
+    feedAnswers(403, 'forbidden')
+    embedMock.mockResolvedValue({ kind: 'read', isVerified: true, fullName: 'Alia Bhatt', followers: 5, basis: 'both' })
+    expect(await enrichHandle('aliabhatt')).toMatchObject({ reachable: true, isVerified: true, source: 'embed' })
+    expect(anonGateCheck('profile').ok).toBe(true)
+  })
+
+  it('a bare 403 with the embed door also refusing halts like a throttle', async () => {
+    feedAnswers(403, 'forbidden')
+    embedMock.mockResolvedValue({ kind: 'refused', reason: 'sent to the login page', until: new Date('2026-12-01T10:00:00Z'), status: 302, byUs: false })
+    expect(await enrichHandle('aliabhatt')).toMatchObject({ reachable: false, isVerified: null, status: 429 })
   })
 
   it('a measured "not verified" comes through as false, not as unknown', async () => {
