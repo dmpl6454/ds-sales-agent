@@ -20,8 +20,15 @@ if still 0, the official read cannot reach them — likely not business/creator 
 `transformAlgorithm is not a function` log line is the aborted stream; `Server Reference ID …
 Received "x"` lines are internet scanners, refused. **Fix: Linode resized to 2 GB (Sudhanshu, 30 Nov)**;
 all processes back online. The web tier stays ONE worker until the next full `deploy.sh`, which
-re-derives two from the RAM. **Still open:** no new prospect has been created since 22 Oct, including
-the three days after `embedReads` went on.
+re-derives two from the RAM.
+
+**WHY ONLY @bollywoodchronicle SENT, AND WHY NO NEW COMPANIES SINCE 22 OCT (1 Dec).** Chronicle sent its 20 by
+06:02 IST (14 delivered; the cap also counts attempts that MAY have arrived) and was then held by the cap — correct.
+The other pages had nothing drafted because no company has been added since 22 Oct: the Mac's log read
+`post embed pass … stopped=embed reads are switched off` on every pass, and the badge door's profile lookups answer
+`HTTP 403` (10 of 10). **The `embedReads` row did not exist** — the 1 Dec write printed `INSERT 0 1`, not an update —
+so the 27 Nov "switch went on" was never in the database (or was removed with no trace checked). Written 1 Dec as
+`true` with a `setting.changed` audit row as `cli:Sudhanshu`. Undo: delete the row.
 
 ## 27 NOVEMBER — "MAKE IT 20 PER PROFILE": A PER-PAGE DAILY CAP, IN FORCE
 
