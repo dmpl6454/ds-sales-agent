@@ -5,6 +5,23 @@ changing anything that touches sending.
 
 ---
 
+## 2 DECEMBER — SENDING 06:00–23:00 IST, A 1-MINUTE GAP, AND CHRONICLE'S WINDOW HAD SHRUNK
+
+**Sudhanshu, from the Mac Studio:** *"still no messages sent"*, then *"keep sending all day with pages immediately
+whenever paid post detected"* and *"dont any midnight message always start at 6am to 11pm"*.
+
+| | |
+|---|---|
+| why nothing sent on 1 Dec afternoon | @bollywoodchronicle had used its `senderMaxPerDay` = 20 by ~06:00 IST (14 delivered + 6 attempts that keep their slot, one the `not-in-thread` park to @instadhoom) and the other pages had no material. Working as set |
+| the reply sweep was blind on chronicle | ~80 `could not read thread` a day and every inbox scan "no conversation rows matched" — the 16 Nov small-window fault (`fix-chrome-window.ts`). Chronicle was signed in on 25 Nov, after that run, and was then resized by hand. Reset 2 Dec 09:55: chronicle and societyy reopen at 1280x717. A by-hand read of @disney worked |
+| @instadhoom | clicking Message shows Instagram's first-contact "Partnership messages … Send prioritized message / Send message request" choice, so the 05:03 send most likely never arrived. Advised: settle it as not delivered |
+| pace | `fleetMinGapMinutes` (20) and `fleetMaxPerHour` (3) DELETED by Sudhanshu 2 Dec ~10:05 (audit rows, `cli:Sudhanshu`) — 1-minute gap, no fleet hourly cap; `senderMaxPerDay` = 20 kept. Undo: write the two rows back |
+| sending window | `ACTIVE_FROM_HOUR` = 6, `ACTIVE_TO_HOUR` = 23 (pacing.ts): the paced dispatcher holds `outside-active-hours` 23:00–05:59 IST. Reverses 19 Aug's 24/7 (Tabish); recorded as Sudhanshu's. Reaches the Mac only through a new installer built on it. Each page's 20 resets at midnight, so they now go out from 06:00 |
+
+**Don't resize the agent's Chrome windows by hand** — Chrome saves the size and the reader goes blind below ~1280 wide.
+
+---
+
 ## 21 NOVEMBER — THE REPLY SWEEP RE-READ A DELETED PAGE EVERY HALF HOUR
 
 **MEASURED on the sending Mac (Mac Studio, build 1a47e2b):** `watch.error.log` carried
