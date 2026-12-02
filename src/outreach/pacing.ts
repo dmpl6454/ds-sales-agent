@@ -52,8 +52,17 @@
  * reports. The lever to restore a window is these two numbers (e.g. 10 and 21) — one edit,
  * no schema change — and it was offered. He chose 24/7.
  */
-export const ACTIVE_FROM_HOUR = 0
-export const ACTIVE_TO_HOUR = 0
+/*
+ * ── 06:00-23:00 IST AGAIN SINCE 2026-12-02, Sudhanshu's instruction ──────────────────
+ *
+ * *"dont any midnight message always start at 6am to 11pm."* The window above is restored with
+ * these two numbers: unattended sends (the paced dispatcher, the only enforcer) go out from
+ * 06:00 to 22:59 IST and none overnight. A person pressing Send on the dashboard is not held by
+ * it, as before. Each page's daily allowance (`senderMaxPerDay`) still resets at IST midnight,
+ * so a page's first sends of the day now land from 06:00. Back to 24/7: make the two equal.
+ */
+export const ACTIVE_FROM_HOUR: number = 6
+export const ACTIVE_TO_HOUR: number = 23
 
 /**
  * Minimum minutes between two consecutive fleet sends.
