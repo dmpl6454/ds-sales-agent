@@ -18,6 +18,9 @@ whenever paid post detected"* and *"dont any midnight message always start at 6a
 | pace | `fleetMinGapMinutes` (20) and `fleetMaxPerHour` (3) DELETED by Sudhanshu 2 Dec ~10:05 (audit rows, `cli:Sudhanshu`) — 1-minute gap, no fleet hourly cap; `senderMaxPerDay` = 20 kept. Undo: write the two rows back |
 | sending window | `ACTIVE_FROM_HOUR` = 6, `ACTIVE_TO_HOUR` = 23 (pacing.ts): the paced dispatcher holds `outside-active-hours` 23:00–05:59 IST. Reverses 19 Aug's 24/7 (Tabish); recorded as Sudhanshu's. Reaches the Mac only through a new installer built on it. Each page's 20 resets at midnight, so they now go out from 06:00 |
 
+| four pages signed out | @totalfilmii, @bollywoodpaparazzii, @bollywoodsocietyy, @madaboutmarketingg lost `sessionid` (and `ds_user_id`) within 8 s, **24 Nov 19:23 IST**; `mid`/`datr`/`ig_did` kept, so an Instagram sign-out, not a wipe. The Mac's presence then listed only chronicle, so rotation gave every new company to chronicle (at its 20/day) and their drafts were released 27 Nov. Signed in again by hand with `pnpm ig:login` 2 Dec 10:47-10:53 (Sudhanshu). Cause of the sign-out not known — ask who manages the accounts |
+| queue full | `maxWaitingNewBrandDrafts` (150) was filled exactly by chronicle's 150 capped first touches, so no other page got a first message (8 drafts in 6 h for the four, 7 sent). **Set to 400 (Sudhanshu, 2 Dec, audit row)**; delivery still bounded by 20/page/day and the gap. Undo: delete the row |
+
 **Don't resize the agent's Chrome windows by hand** — Chrome saves the size and the reader goes blind below ~1280 wide.
 
 ---
