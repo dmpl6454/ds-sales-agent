@@ -28,6 +28,689 @@ written** — ships only in a DMG built on the Mac (`scripts/mac-build-dmg.sh <c
 
 ---
 
+## 30 NOVEMBER — THE SIX WATCH PAGES ACTUALLY LANDED, AND THE BOX IS 2 GB
+
+**The 27 Nov "added as WATCH" entry below was premature:** none of the six reached the database
+(0 rows; no `target.added` audit row since 26 Aug). Re-added 30 Nov from the hosted `/targets`
+"Add targets" form ("5 of 5 added"); @etbrandequity landed in the default fleet and was moved with
+`pnpm ig:set-category marketing target etbrandequity --run`. First pass: etbrandequity 25 posts / 7
+paid, missmalini 12/5, filmfare 25/3, bollywoodbubble 25/0, **yogenshah_s and zoomtv 0** (re-check;
+if still 0, the official read cannot reach them — likely not business/creator accounts).
+**Note the form's dropdown DEFAULTS to "A company to message"** — switch it to WATCH for a watch page.
+
+**`/analytics` "This page couldn't load"** was a `499` (browser gave up) on a cold render while the
+1 GB box had paged the web process out (88 MB resident); the reload returned 200. The
+`transformAlgorithm is not a function` log line is the aborted stream; `Server Reference ID …
+Received "x"` lines are internet scanners, refused. **Fix: Linode resized to 2 GB (Sudhanshu, 30 Nov)**;
+all processes back online. The web tier stays ONE worker until the next full `deploy.sh`, which
+re-derives two from the RAM.
+
+**WHY ONLY @bollywoodchronicle SENT, AND WHY NO NEW COMPANIES SINCE 22 OCT (1 Dec).** Chronicle sent its 20 by
+06:02 IST (14 delivered; the cap also counts attempts that MAY have arrived) and was then held by the cap — correct.
+The other pages had nothing drafted because no company has been added since 22 Oct: the Mac's log read
+`post embed pass … stopped=embed reads are switched off` on every pass, and the badge door's profile lookups answer
+`HTTP 403` (10 of 10). **The `embedReads` row did not exist** — the 1 Dec write printed `INSERT 0 1`, not an update —
+so the 27 Nov "switch went on" was never in the database (or was removed with no trace checked). Written 1 Dec as
+`true` with a `setting.changed` audit row as `cli:Sudhanshu`. Undo: delete the row.
+**AND THE SWITCH ALONE WOULD NOT HAVE ADMITTED ANYONE (1 Dec):** `enrichHandle` only asked the embed page when the
+feed's reply was a THROTTLE (429/401, or a 403 carrying `require_login`), and the badge door's 403s are bare. A bare 403
+now asks the embed page too, without closing the feed gate. Bounded by the embed door's 40/hour, 2 s spacing and
+proof. Mac-side only, so it needs a new Mac image. **Installed 1 Dec:** the Mac Studio reports `.version`
+dc6b6ea (Sudhanshu). Whether the badge door now admits anyone is not yet measured.
+
+## 27 NOVEMBER — "MAKE IT 20 PER PROFILE": A PER-PAGE DAILY CAP, IN FORCE
+
+Asked (Sudhanshu) after being told `fleetMaxPerDay` = 20 is for all pages together. There was no
+per-page daily limit at all (`SenderAccount.dailyCap` is read by nothing since 18 Aug). Now
+`senderMaxPerDay` (Setting, unlimited by default) is claimed atomically in `claimForAttempt`
+as a `scope: 'sender'` reservation, after the pair and before the fleet buckets, given back on
+any later refusal; a finite cap with no `senderId` throws rather than waves through.
+`deliverWaiting` stops trying a full page's other drafts for the rest of the run. `/rules` states it.
+
+**ORDER MATTERS, because the cap is enforced where the message is claimed — ON THE MAC.** Until the
+Mac runs this build it ignores `senderMaxPerDay`, so removing `fleetMaxPerDay` first would let
+@bollywoodchronicle alone send up to 3 an hour, ~72 a day. Sequence: new Mac image → write
+`senderMaxPerDay` = 20 → only then remove or raise `fleetMaxPerDay`. The 3-an-hour fleet pace stays
+and is what caps the total (~72/day around the clock).
+
+**DONE IN THAT ORDER, 27 Nov (output pasted by Sudhanshu):** the Mac Studio installed `7c98ab5`
+(`.version` checked) with 0 SENDING; then `senderMaxPerDay` = 20 written and `fleetMaxPerDay`
+deleted, each with a `setting.changed` audit row as `cli:Sudhanshu`. **Decided: Sudhanshu.**
+Undo: delete the `senderMaxPerDay` row and write `fleetMaxPerDay` = 20 again. Expect 20-35 a day,
+not 100: only @bollywoodchronicle has a large unwritten list; the others send on new material.
+
+## 27 NOVEMBER — SIX MORE PAGES WATCHED, EACH CHECKED BY THE EMBED READER FIRST
+
+Asked (Sudhanshu): "add more channels to watch for paid posts" — because `why-so-few.sh 7` showed only
+@bollywoodchronicle has companies left to introduce itself to (292; totalfilmii 12, societyy 3, paparazzii 2,
+madaboutmarketingg 0), so the other pages reach 20 a day only on new material. Nine candidates were checked on the Mac
+with `pnpm ig:embed-check <handle>:v … --no-posts` (10 requests, nothing changed). **Added as WATCH from the dashboard
+by Sudhanshu:** @filmfare, @bollywoodbubble, @zoomtv, @missmalini, @yogenshah_s (bollywood), @etbrandequity
+(marketing) — all read VERIFIED. **Not added:** @bollywoodhungama and @spotboye (no account data under those names —
+likely wrong handles), @bollywoodpap (real, not verified). Whether each yields paid posts through the official read is
+not yet measured.
+
+## 26 NOVEMBER — INSTAGRAM'S EMBED PAGES STILL ANSWER THE MAC: A BADGE READER AND A MENTION READER ARE BUILT, SWITCHED OFF
+
+**Measured, from the two probes of the entry below, output pasted by Sudhanshu:**
+
+| | |
+|---|---|
+| official-read captions, box, 14 days | credited by an `@handle` or a tag: **0 pairs** — the "@" really is gone (Meta's documentation, now observed) |
+| bare handles of companies we hold, same captions | **317 posts, 102 companies (53 marked a person)** in 14 days; 72 h: **28 companies, 27 with no message in 7 days**, all written to before (so a follow-up). 60 short-handle pairs set aside as ordinary words |
+| embed and Threads pages, **from the box** | all three REFUSED: profile embed 302 → login, Threads 429, post embed 302 → login |
+| embed and Threads pages, **from the Mac Studio** | **profile embed: YES** — `is_verified` in the account's own object reads true for @netflix_in and @sonytvofficial, false for @marketingmentalist and @chumbak_official; a handle that does not exist answers 200 with no profile data. **Post embed: YES** — `DcyE65LPYMj`'s caption links @itsbevygood @plumbodylovin @supersox_india @farmleyin @hkvitals. Threads: could not tell (the verified pages carried `is_verified: true`, then the door sent @marketingmentalist to its login page) |
+
+**So the badge was never gone — one door to it was.** The anonymous feed has refused this address since 15 Oct and
+every module read that as "the badge cannot be read"; the same address was being served the same fact on a page
+nobody had asked. The bare-handle crediting arm (entry below) is therefore NOT built: an embed page gives the
+mentions as Instagram LINKED them, which is the evidence the existing rules were written for, where a bare word in
+Meta's caption is a guess.
+
+**Built, all of it OFF (`embedReads` Setting, default false), all of it Mac-side:**
+
+| | |
+|---|---|
+| `embedParse.ts` (pure, no imports) | the badge only from an object whose own `username` is the asked handle, at that object's own level; two methods (an exact string-aware brace walk parsed by `JSON.parse`, and the probe's flattened one) and the flat one can only VETO; mixed or disagreeing readings are null. **Typed text sits on the page too**: an account writes its own biography, so an object counts only when its key lies inside a `<script>` element (HTML-escaped text never makes one) at the shallowest depth found for the account (typed text in page data is a string, a level deeper); entity-quoted text is never decoded into data. A caption mention is an `<a>` whose text is `@handle` and whose href is that same account. Collaborators are NOT parsed — nobody has seen that markup |
+| `embedFetch.ts` (Node only) | the probe's iframe headers, no cookie sent or kept, redirects at most three, only to instagram.com, never to a login page; 3 MB cap; two clients (`curl` — the one measured — and `node:https`), `embedTransport` Setting |
+| `embedDoor.ts` | the one gated way in: the switch AND `SEND_ENABLED` (the server never asks); anonGate's new `embed` scope (login redirect, 429/401, a served login page → 15/30/60 min; an embed answer never reopens the refused profile door); `embedMaxPerHour` (40, chosen) shared by every caller; 2 s spacing; and a **proof** — before its word about any account is used it must have read "verified" on an account we hold verified and "not verified" on one we hold not, within 12 h, so a page that says true (or false) about everybody is never believed |
+| `enrichHandle` | asks the door ONLY when the feed refused (gate closed or a throttle answer). With the door not asking the result is byte for byte the old one; both doors refusing is still a 429 so every pass halts; `source` says which door answered |
+| `embedEvidence.ts` + `pnpm ig:embed-evidence` (dry run default) | official-read CAMPAIGN posts of the last 7 days: read the post's embed page, and if its caption contains the beginning of the caption we stored, write the linked mentions into `taggedAccounts` (every consumer — discovery, the allowance in BOTH builds, the column, search — already reads it), into `brands` as `@handle` (so `followUpSubject` sees the other advertisers), and provenance in `rawPayload`; the official-read marker kept; the write conditional on the row being unchanged |
+| `badgeDoor` | with the switch on, a handle with NO lookup row is a candidate (the lookup that would make one has been refused since 15 Oct); what it learns is a row of kind UNKNOWN |
+| the agent | the post step first in the brand pass, own try, 8 a pass; badge door now before official-page discovery (asserted handles before guessed ones, one ceiling); discovery halts BEFORE benching a candidate |
+| `pnpm ig:embed-check` + `scripts/embed-check-on-mac.sh` | the real reader on real pages from an installed tree, no build, nothing changed: every control must read as held |
+
+Tests: **3,974 / 3,976** after the review fixes (was 3,922 / 3,924 at 55caa48) (the two offline `route-rule` timeouts) and the new files since; 51 guards broken on
+purpose, all caught but one EQUIVALENT mutant (the flat method's veto of a mixed reading lands on "disagree" anyway).
+The independent review of 23608ec..830fb9e died on the account's usage limit with no findings and was re-run.
+
+**What switching it on changes, stated for whoever decides (it is the operator's call, to be recorded as theirs):**
+this Mac's home address asks Instagram up to 40 public pages an hour; the VERIFIED ONLY rule gets a second source for
+the badge (proven on four accounts we hold, never read off any object but the account's own); companies tagged on
+paid posts start arriving again through the badge door. **Under `fleetMaxPerDay` = 20 none of this raises the count by
+itself** — it gives the pages something new to say and new companies to say it to; the cap is still what binds.
+
+**NOT VERIFIED:** the code has never seen a real embed page's bytes (the probe printed tallies and snippets) —
+`pnpm ig:embed-check` on the Mac is that step, before any build; the `node` client is unmeasured; the Mac runs
+1a47e2b and has none of this until a new image is built and installed; a server deploy is optional (it never asks,
+and the old server already credits through `taggedAccounts`).
+
+**THEN AN INDEPENDENT REVIEW (three lenses, a skeptic each) FOUND 17 THINGS, AND ALL ARE FIXED.** The ones that
+matter, and what each became:
+
+| finding | now |
+|---|---|
+| **HIGH: a handle with trailing dots borrowed another account's badge.** A caption reading "@netflix_in..." yields the candidate `netflix_in..`; `normaliseHandle` strips the dots, so the door read @netflix_in's page and answered its badge under the dotted name — a second prospect for a company we hold, or a PROSPECT row for a watched competitor | the door asks only about the handle AS WRITTEN (no request otherwise), and `enrichHandle` refuses a mismatch too |
+| a failed proof was "nothing", so the badge door and discovery BENCHED every candidate for a day | a failed proof and this Mac's own ceiling are refusals (`byUs: true`); callers halt their pass and bench nobody, and the gate is not touched (Instagram said nothing) |
+| ONE account's login page or timeout closed the door for every account (the door is per host) | a login page, no answer or a 5xx for one account is checked against a control first: control answers → that account's own `nothing`; control fails too → the door. A 429/401 is never confirmed — being told to stop is not asked about twice |
+| the proof tolerated a control reading the OPPOSITE of what we hold | a contradiction fails the proof: it is evidence of a broken reader before it is evidence of a stale label |
+| the reader stopped at 60 keys and decided from what it had seen; the flat method's veto read only the first value; a deeper or outside-script own object could not veto | cap 200, and a page with more is NOT read at all; every badge value counts; every own object can take a verdict away (never give one) |
+| two regexes were quadratic on a crafted page | both linear; 3 MB of backslashes, braces and other accounts' keys reads in well under a second |
+| curl's partial body (exit 28/18/56) was returned as a whole 200; a 103 Early Hints block was read as the answer | a non-zero exit is no-answer (except our own buffer cap → `capped`, which is `nothing`); 1xx blocks are skipped |
+| the hourly ceiling and spacing were per PROCESS, so the agent and a command beside it each had 40 an hour from one address | a Mac-wide ledger file (`~/.ds-sales-agent-data/embed-requests.json`, atomic rename, memory fallback); the gate's persisted cooldown is re-read every 5 min, so another process's refusal is seen |
+| an incomplete post read (caption cut, "@" words nothing links, the page stopping mid-caption) was recorded as read for good | what it found is written and marked `embedPartialAt`; it is asked again after a day until a whole read records `embedReadAt`. An incomplete read that found nothing writes nothing |
+| the caption's signer (a collaborator) was dropped | recorded in `rawPayload.collabHandles` (discovery reads it) and `brands` as `@handle` |
+| the check passed too easily (a login page for the nonexistent control was "as held"; unasked posts were left out; unlinked "@" and a cut caption passed) | each is now a problem and the check exits 1; `tests/embed-check-run.test.ts` runs the real script against a stand-in Instagram |
+| our own ceiling was reported as "Instagram refused" | the words say whose limit it was |
+
+Every fix was then broken on purpose: **71 guards, 68 caught**; the 3 that survive are overlapping guards (the same bad
+reading is also refused by another rule — the flat method's "mixed" and an untrusted object's veto both land on
+"disagree"), not gaps. Suite 3,974 / 3,976 (the two offline `route-rule` cases).
+
+**THEN THE REAL READER READ REAL PAGES — `embed-check-on-mac.sh 9980a50` on the Mac Studio, 26 Nov, output pasted by
+Sudhanshu. Every control read as held, through BOTH clients:** @netflix_in verified (node and curl), @sonytvofficial
+verified, @marketingmentalist and @chumbak_official not verified, @qqqq_nope_nope_12345 no profile data (not a login
+page). Posts: `DcyE65LPYMj` (signed by @officialsocialsamosa) — 5 linked mentions of 5 "@" (@itsbevygood
+@plumbodylovin @supersox_india @farmleyin @hkvitals), both methods agreeing, caption element closed; `Dcc4pQ8sX0N`
+(@taranadarsh) — 0 of 0, via node and curl. 9 requests, nothing changed. So the "NOT VERIFIED" line above is closed
+for the reader; the Mac still runs 1a47e2b until a new image is installed, and `embedReads` is still off.
+**Seen on that page and NOT parsed:** the collaborator sits in the header as `<a class="CollabAvatar"
+href="…/socialsamosaevents/…">` — a second account on the post the reader ignores today (collaborators were left out
+because nobody had seen the markup; now it has been seen, once).
+
+**THEN THE MAC WAS UPDATED AND THE SWITCH WENT ON — 27 Nov, each step from output Sudhanshu pasted.** The Mac Studio
+installed an unsigned image built on itself from `a9e4775` (`.version` a9e4775, tunnel up, agent running, heartbeat
+fresh). The dry run `pnpm ig:embed-evidence` asked 10 of 429 waiting official-read paid posts: 3 posts would gain 5
+linked mentions (@viralbhayani and @voompla, one campaign: @chairmanscollection_raymond @jaideepahlawat;
+@varindertchawla: @haritzaverijewellers), 7 linked no account, 0 incomplete, 0 caption mismatches. **Decided
+(Sudhanshu, 27 Nov): `embedReads` = true**, with its `setting.changed` audit row; Autopilot back on. Undo: delete the
+Setting row (with an audit row). VERIFIED ONLY and `fleetMaxPerDay` = 20 are unchanged, so the switch gives the pages
+new companies and new posts to name; it does not raise the count.
+
+74. **A refused door is not a refused fact.** Before concluding a fact cannot be read, ask for it through every
+    door that might carry it — from the address that will use it.
+75. **The account writes part of its own page.** A reader of a public page must know which bytes the page's owner
+    typed, and never take its verdict from them.
+
+---
+
+## 25 NOVEMBER, NIGHT — "TOO FEW MESSAGES, FIX IT URGENTLY": THE CAP IS TODAY'S LIMIT, AND TWO READ-ONLY PROBES ASK WHERE SUPPLY COULD COME FROM
+
+**Asked (Sudhanshu): *"fix this urgently and asap"* → *"Too few messages sent"*.** The WAIT decision in the entry
+below stands as recorded, but the operator wants volume, so the question was re-opened without relaxing anything.
+
+**What limits the count today is the cap, and it was said late.** `fleetMaxPerDay` = 20 and `fleetMaxPerHour` = 3 (set
+23 Nov on this session's advice) bind every page, and @bollywoodchronicle's ~490 introductions sit behind them — about
+25 days of work at 20 a day. So for two to three weeks MATERIAL is not the limit; the cap is. Raising it is the
+operator's decision (all of that volume comes from one account silent since 22 Sept): the advice given was a staged
+raise — 35 a day and 5 an hour after one clean day, never removal — and **nothing was changed when this was written.**
+Whether the ~490 are actually reachable is NOT measured: a `not-in-thread` park by any page refuses a turn pass for
+that company (rule 4), and 507 such parks held 434 companies on 18 Nov. `why-so-few.sh 4` (the planner's own skip
+reasons) and `explain-turn-pass.sh` are the measurement; `today.sh` shows what each page sent.
+
+**Built, both read-only, neither run against production when written:**
+
+| | |
+|---|---|
+| `scripts/embed-badge-probe.sh` | Mac AND box. Do Instagram's public embed pages (`/<handle>/embed/`, `/p/<shortcode>/embed/captioned/`) and Threads profile pages answer with no login — and do they carry the verified badge and a caption's @mentions? Controls first: two handles we hold as verified, two as not, one that does not exist; a door is a YES only when a verified page shows evidence an unverified page WITH real profile data does not. At most 12 plain GETs 2 s apart, no cookie kept or sent, redirects followed by hand only to instagram/threads hosts and never to a login page; a 429, 401, login page or `require_login` closes that door for the run. It prints what it SAW (tallies, words, one snippet a page), because the key names it looks for are from memory of older pages, not from observed bytes. 590 checks against a fake server under mawk, one-true-awk 20210215 (the macOS lineage) and gawk `--posix`; 25 guards each broken on purpose and seen red |
+| `scripts/official-caption-probe.sh` | box. Measures what `graphFeed.ts` only quotes from Meta's documentation: (1) posts stored per IST day by each read; (2) whether official-read captions still carry "@", against the same channels' anonymous captions of 15 Sep–14 Oct; (3) official-read CAMPAIGN posts whose caption holds a live verified company's handle as a standalone word that nothing credits today, split distinctive / short plain word and person / not; (4) 25 to read; (5) a 72-hour estimate of what crediting them could release. **`bash ocp.sh \| grep '^-- '` is the short answer** — one line each for sections 2, 3 and 5 — for a console that shows one screen. 62 checks on a scratch Postgres 16 with the real schema: a hand calculation, an independent recount that uses the app's own `mentionsHandleExactly` / `brandStringsNameProspect`, 20,000-post timing (5 s; 71 s at 15 times the busiest fortnight), and 82 one-rule breaks all caught. The three summary lines were added after those 82 and checked against the tables on three seeds |
+
+**Found by reading `materialAllowance.ts` while writing the second probe — NOT fixed, and not measured:**
+`mentionsHandleExactly` refuses `@handle.` (a full stop straight after the handle), and on Postgres
+`campaignsNamingHandleRows`' prefilter is case-sensitive, so `@Handle` in another letter case on a post with no brand
+string and no tag never reaches the exact test. Section 3 of the caption probe counts both.
+
+**Not built, and why.** A switched-off crediting arm (`creditBareHandles`: an official-read caption holding a
+distinctive handle of a company we already hold credits that company) was started and set aside. It is worth building
+only if the caption probe finds such handles — and under the cap it adds no sends, it only lets the other four pages
+share them, which is the safer shape and the real argument for a higher cap later. **Seven of the eight agents on this
+work died on the account's usage limit** (the arm, three audits and every independent review); the two probes were
+re-run and re-read by their integrator alone, which is weaker than the reviews that were planned.
+
+73. **When a cap you asked for is what binds, say that first.** The first answers to "why so few" went to supply
+    while a number set two days earlier was the reason the count could not pass 20.
+
+---
+
+## 21–25 NOVEMBER — THE MAC IS ON 1a47e2b, @bollywoodchronicle IS BACK UNDER A 20-A-DAY CAP, AND META'S OFFICIAL READ DOES NOT REPORT THE BADGE
+
+**Measured, not inferred — each line is from output the operator pasted:**
+
+| | |
+|---|---|
+| the Mac Studio | updated to **1a47e2b** from an UNSIGNED image built on itself (`DS_UNSIGNED_FOR_THIS_MAC=1 bash scripts/mac-build-dmg.sh 1a47e2b`). `check-sending.sh` read build 1a47e2b, agent and tunnel running, Autopilot on, this Mac selected, 0 SENDING, 0 parks in 3 days |
+| signing | still impossible here: the Mac holds only "Apple Development" and "Apple Distribution" identities. A shareable image needs a **Developer ID Application** certificate, which only the developer team's Account Holder can create, plus a `ds-notary` profile with a fresh app-specific password (three tries failed: a typo in the Apple ID, then a password Apple refused) |
+| the parked introductions | `requeue-shelved.sh --test` on the new build: **delivered in ~100 s**. 30 of 44 returned and delivered by 21 Nov; the last 14 were due by 25 Nov |
+| @rakeshmadha1 | its profile reads "Sorry, this page isn't available"; the reply sweep opened it from two revenue profiles every 30 min (~96 failed reads a day, half of each run's 4-read budget). **Retired 21 Nov.** The general fix — a dead page should rest the pair like `doorRefusals` does — is a queued task, not built |
+| the pace | **`fleetMaxPerDay` = 20, `fleetMaxPerHour` = 3** (Setting rows, `setting.changed` audit row, Sudhanshu, 23 Nov), set before signing in a page dormant since 22 Sept. Undo: delete the two rows. They bind EVERY page, the returned introductions included |
+| @bollywoodchronicle | **signed in on the Mac Studio, 25 Nov 18:10 IST** (`pnpm ig:login`, identity verified). ~490 companies it never wrote to; at 20/day about 25 days. Its conversations had not been read since September, so the sweep may now find replies nobody saw |
+
+**META'S OFFICIAL READ DOES NOT REPORT THE BLUE TICK — measured 25 Nov with `scripts/graph-badge-probe.sh` on the
+box.** For @netflix_in, @primevideoin, @sonytvofficial, @madaboutmarketingg and @bollywoodsocietyy the CONTROL read
+(`business_discovery … {username,name,followers_count}`) answered, and the same read with `is_verified` was refused
+`(#100) Tried accessing nonexisting field (is_verified)`. So the open question in the entry below is closed: Business
+Discovery cannot replace the anonymous feed as the source of the badge, and VERIFIED ONLY still cannot admit a new
+company unattended. What it DOES serve, for business and creator accounts only: the account's existence, its display
+name and its follower count — enough to confirm that a candidate handle is a real professional account with the
+expected name, never enough to admit it. Any admission without the badge reverses Tabish's 20 Aug rule (the
+@lego.mybrickhouse send is why it exists) and is his call; a person confirming the badge by eye keeps the rule.
+
+**Decided 25 Nov (Sudhanshu, of three options put to him): WAIT.** No human badge-check queue was built and VERIFIED
+ONLY was not relaxed. The anonymous doors retry themselves (one request per cooldown, at most an hour apart, per
+scope), and discovery and the badge door resume with no change the day Instagram answers again; `check-sending.sh`
+section H (`new_prospects_7d` above 0) is where that shows. Until then @bollywoodchronicle's ~490 is the volume. Do not
+re-propose the other two unprompted; they are recorded here if the answer changes.
+
+72. **Ask the API, not its documentation, and make the control read first.** "Not listed in the docs" was the state
+    for five weeks; one control read plus one field read settled it, and the control is what makes "refused" mean
+    "no such field" rather than "dead token".
+
+---
+
+## 18 NOVEMBER, AFTERNOON — "ONLY 12 SENT": THE PAGES HAVE RUN OUT OF COMPANIES; AND WHAT A NEW MAC BUILD CARRIES
+
+**Asked: *"only 12 messages sent today"*, then *"give me updated signed dmg"*.** Measured on the box with
+`scripts/why-so-few.sh` (read-only; `bash why-so-few.sh N` prints one section, because the box's console scrolls
+back one screen):
+
+| | measured, 9-18 Nov |
+|---|---|
+| paid posts found | 53-95 a day — detection is healthy |
+| companies added | **0 on every day**; brand look-ups written of any kind: **0** |
+| delivered | 0 from 9 to 17 Nov (the window and lookup outages), 12 on 18 Nov |
+| the planner, every pass that afternoon | `queued=0` over 6,855 routes: no-new-material 5,238 · not-this-senders-turn 494 · **uncertain-delivery-unsettled 486** · retired 264 · target-unreachable 138 (the shelved companies) · no-post-we-can-describe 101; no `turn passes` line |
+| unconfirmed sends (`FAILED not-in-thread`) | **507**, holding **434** live companies (400 never replied): Aug 85, **Sep 193, Oct 223** — clustered in the weeks of **14 Sep (109) and 12 Oct (145)**, NOT in the 27 Oct-16 Nov small-window stretch |
+| what settling them would free | **at most 5 introductions**: 395 of the 400 have already heard from every page signed in on the Mac |
+
+**The structural answer.** Since 15 Oct posts arrive through the official read, which carries no tags and no `@`,
+so no new company names arrive; and the only thing that turns a name into a MESSAGEABLE company is the verified
+badge, which only the anonymous feed showed, walled the same day. So nothing can add a company (VERIFIED ONLY), and
+a follow-up needs a new paid post naming a company we already have, which the official read rarely links. The four
+pages signed in on the Mac Studio have written to nearly every company they may write to. Levers, all a person's:
+sign @bollywoodchronicle in on the Mac (`why-so-few.sh 7` counts what each page has never written to; slow the pace
+first, and only once no passed introductions are out), widen how a paid post credits an existing company (brand
+strings and frame text — a wrong match is a wrong claim in a real DM), or find another source for the badge
+(unverified whether Meta's official API reports it; developers.facebook.com is unreachable from the sandbox).
+**Settling the unconfirmed sends is not worth it** (5 introductions); they are left parked.
+
+**Do not run `pnpm ig:brands --run` on the fb1e843 Mac.** It resets the gate and files every 404 — which Instagram
+now answers for real pages — as MISSING, never asked again. Fixed for new builds (below).
+
+**From about 25 Nov,** a shelved 18 Nov draft that was never returned stops making its company unreachable, and
+the company passes to the next page while the parked route stays blocked for good. Return them all first.
+
+**The new Mac build — `scripts/mac-build-dmg.sh <commit>`, run on a Mac** (this sandbox cannot build or sign; the
+Developer ID key went with Tabish's Mac). It clones exactly one commit of the public repo into `~/ds-dmg-build`,
+checks the tools, the signing identity (and why an untrusted one is untrusted) and the `ds-notary` profile before
+spending time, and writes `~/Downloads/DS-Sales-Agent-<commit>.dmg`. `DS_UNSIGNED_FOR_THIS_MAC=1` builds without a
+certificate for updating that Mac only. Driven in a fake-Mac harness; never run on macOS here. Three fixes went in
+first, each tested both ways with mutations seen red:
+
+| | |
+|---|---|
+| `resolveBrand` (c2bb9a7) | its own `404 → MISSING` (and empty 200 → MISSING) now asks the same witness as `probeHandle`: MISSING only while the endpoint recently served a real page, else one control about @instagram, else UNKNOWN with its reason |
+| send path (d122cf6) | an interruption after Enter is `not-in-thread`, never the retryable `unknown` (which re-sent the same message); `launchProfile` leaves SIGTERM/SIGINT/SIGHUP to a process with its own handler, because Patchright closed Chrome under the agent's drain; a throwing `context.close()` can no longer replace the drive's answer |
+| probe cap (4f0f1dd) | `env.PROBE_PARKS_PER_DAY`, default **0** — what the Mac's hotfix does; 8859e21 had re-allowed 2 a day, each refusing a company for 7 days and indistinguishable to `requeue-shelved.sh` from the old lookup's parks |
+
+**The update procedure, from a review of fb1e843..c2bb9a7 (three lenses, a skeptic each).** The installer stops the
+OLD agent, which exits at once mid-send, and restarts the tunnel under it; a row left SENDING is parked
+`not-in-thread` by the new agent. So: Autopilot OFF; wait until 0 SENDING rows, no `sendLock` row and no agent
+Chrome (`pgrep -fl -- '--user-data-dir=.*chrome-profiles'`), twice a minute apart; copy `~/ds-sales-agent/src`
+aside (the only rollback that keeps the hotfix); open the new image at the Mac's own display and watch
+`~/Library/Logs/ds-sales-agent-install.log` to `setup finished` (a stop part-way leaves a tree the agent cannot
+restart from); check `.version` and watch.log; Autopilot ON. **Never use the hosted dashboard's Download button
+after this** — it serves the 10 Sept image, and the launcher re-installs any image whose VERSION differs, i.e. it
+DOWNGRADES. The launcher also only opens the dashboard if `~/Desktop/AI Sales Agent` exists. On the new build,
+recipients with no Message button fail closed (the C1 reader is still unobserved), and the old hosted web build
+re-renders open tabs about once a minute (it does not ignore `dispatchLastOkAt`).
+
+69. **When a build replaces a hand-applied fix, the fix's behaviour is the default.** Otherwise the update quietly
+    reverses a decision someone made under pressure.
+70. **After the irreversible step, a failure never means "retry".** Mark the moment before Enter; everything past it
+    is "may have it".
+71. **Two handlers on one signal race.** The process that drains owns the signal; a library must not close the
+    browser under it.
+
+---
+
+## 18 NOVEMBER — THE READ REQUIREMENT WENT OFF, FORTY INTRODUCTIONS WERE WRITTEN, AND THE MAC PARKED ALL FORTY ON A LOOKUP THAT WAS WRONG
+
+**Decided (Sudhanshu, on the box, 18 Nov 07:19 IST, after the section-9 reading in the entry below):**
+`passTurnOnlyAfterRead` = `false`, with its `setting.changed` audit row. The record-only pass is in
+force; the undo is one Setting row.
+
+**What the planner logged, and why one pass showed both numbers.** `turn passes passed=24
+keptWhileIntroWaits=0 waitingForARead=16` at 07:22, then the other 16 at 07:37. `whoseTurn` reads
+the settings once per COMPANY (`categories.ts`), so a row flipped while a pass is running splits that
+pass. Reproduced through the real `runOutreach` in a copy of the repo (row written before the 6th of
+12 decisions: 7 passed, 5 held, one introduction per company, never two). The same run corrected a
+prediction: `keptWhileIntroWaits` counts a waiting passed introduction only when ANOTHER never-wrote
+page has a pair that reaches rotation, so it undercounts and is not a tally of introductions out.
+
+**Then all 40 were FAILED within minutes and nothing had been sent — measured on the box: 38 from
+@bollywoodpaparazzii, 2 from @totalfilmii, 0 delivered, 0 waiting.** No browser opened. The sending
+Mac's 10 Sept build asks Instagram's anonymous profile endpoint whether the recipient exists before
+every drive (`deliver.ts` → `probeHandle`, added 9 Sept so a deleted page costs no drive) and reads
+a 404 as "the page is gone": `FAILED`, `profile-gone`, attempts at the cap, error *"…(anonymous
+probe: not found) — nothing was driven"*. **Instagram now answers that lookup 404 for real pages**
+(the feed endpoint has refused the same identity since 15 Oct). The last delivery was 2 Nov, so
+these were the first probes in sixteen days; the endpoint changed somewhere in between.
+
+- **I had told Sudhanshu the Mac would deliver them at about one a minute.** I had read the Mac
+  build's GATE and not the step after it. The workflow's skeptic, reading the same build
+  independently, found the same stop.
+- **What a `profile-gone` park does:** every page is refused that recipient for 7 days
+  (`PROFILE_GONE_RECHECK_DAYS`, governor and gate, both builds), and after that the parked route
+  stays blocked while the pass hands the company to the next never-wrote page — so an unfixed Mac
+  would have burnt one route per company per week. And it could deliver NOTHING: every future draft
+  meets the same lookup.
+- **The sandbox could not probe Instagram** (its proxy refuses the host), so the 404 itself is
+  inferred from the parks and the code, not observed from here.
+
+**The fix on the Mac — `scripts/mac-hotfix-probe-404.sh`, run ON the Mac Studio** (server deploys do
+not reach it, and the DMG route is gone; a script fetched by `curl` and run by bash is the only Mac
+update path today). One line of the installed `src/detection/exists.ts`: a 404 becomes `unknown`,
+which the send path already treats as "go on and look"; the drive itself recognises a page that is
+really gone (`sendDm.ts`: "Sorry, this page isn't available" → `profile-gone` after one look, before
+the … menu and the inbox route). The original is kept for `--undo`; the agent is restarted with
+`launchctl kickstart -k` only while no process carries `--user-data-dir=` under the agent's profile
+directory, on two readings; `.env` is never opened. Driven through 20 scenarios in a fake home
+against the build's exact file (sha256 `54ba7085…`), the restart gate seen to refuse; the patched
+file compiled and its rule executed per status. **The exposure it changes, stated:** a recipient
+whose page is really gone now costs one profile visit from one page per week instead of none.
+**What it has NOT had:** a run on macOS, or an independent review — the three-reviewer workflow
+over it died on the usage limit with no findings, so it was re-read line by line for bash 3.2 and
+the BSD tools by its author alone. Its failure modes are refusals that say so. **Handed to
+Sudhanshu 18 Nov; not yet run when this was written.**
+
+**The parks are returned to the queue from the box, after the Mac is fixed — `scripts/requeue-shelved.sh`.**
+It replaced a pasted statement the same day: 4 KB does not paste safely into the box's console, the
+first version's "written in the last 24 hours" would have silently returned nothing by the next
+morning, and "ten at a time" was prose. Returning mirrors `requeueParkedAttempt` (`READY`, attempts 0,
+error and `failureCode` NULL, an `attempt.requeued` row each). It returns only `FAILED` +
+`profile-gone` + error containing "anonymous probe: not found" + written since 16 Nov + a recipient
+not retired since + a company holding exactly ONE such draft and no other message waiting, delivered
+or possibly delivered since; anything else is counted and left for a person.
+
+- **`--test` is the only way anyone learns whether the Mac is fixed**, because the server cannot see
+  the Mac's files: it returns ONE draft, watches it for seven minutes and says *delivered*, *shelved
+  again* (the Mac still runs the old lookup — nothing else is returned) or *still waiting*, with the
+  Mac's last tick.
+- **`--run` returns up to 10 more and is REFUSED** until a returned draft has been delivered, and
+  again when the draft returned last was shelved again (compared on the time each was RETURNED — a
+  park carries no time of its own — and a tie, which is one batch, refuses).
+- **The pace is in the script: 10 drafts in any 60 minutes** (`DS_REQUEUE_PER_HOUR` raises it, and the
+  figure is written into each audit row). 38 of the 41 are @bollywoodpaparazzii's, and all at once is
+  ~50 identical introductions an hour from one account silent for sixteen days, four times its
+  busiest hour on record.
+- **The recount and the release are one statement behind an advisory lock.** The first version read
+  the counts, then released: two runs started together each returned a batch (seen: 20 waiting where
+  10 is the bound). This file's own rule — *a check and a write in two statements is not a guard*.
+
+`scripts/explain-shelved.sh` is the read-only companion (what became of returned drafts, when the
+shelved ones were written, what the Mac last reported). A harness of 27 checks on a scratch Postgres
+16 with the real schema — rows it must never touch (a park the BROWSER saw, an older one, a
+`not-in-thread`, a retired recipient, a company with two shelved drafts, with another draft waiting,
+with a delivery or a possible delivery since) and two runs forced to arrive together — and 11 guards
+each broken and seen red. The update's own status re-check is not among them: behind `FOR UPDATE` it
+is redundant by construction. **Neither script has run on the box when this was written.**
+
+**MEASURED ON THE BOX LATER ON 18 NOV: 41 drafts shelved, every one with the lookup's sentence** (38
+@bollywoodpaparazzii, 2 @totalfilmii, 1 @bollywoodsocietyy), 0 delivered, 1 @totalfilmii draft
+waiting. The cause is confirmed by production data; whether the Mac script had been run was not
+visible from the server, which is the gap `--test` closes.
+
+**THE MAC IS FIXED — MEASURED ON THE BOX, 18 NOV 12:49 IST.** `requeue-shelved.sh --test` returned
+@bollywoodsocietyy → @sonytvofficial and it was DELIVERED in about 130 s (the one returned earlier by
+hand had been delivered too). The patched lookup has no way left to shelve on a 404, so a fixed Mac
+cannot produce a new probe park; the count read 43 rather than 41 only because the script counts
+since 16 Nov where the earlier check counted 24 hours. `--run` then returned 8 at 12:54; the rest go
+in batches, at most 10 an hour.
+
+**A REVIEW OF BOTH SCRIPTS (two reviewers, each finding re-run by a skeptic) found two real defects in
+the box script while it was in use, both fixed in `27def20` before the next batch:**
+
+| finding | now |
+|---|---|
+| **HIGH:** a draft was returned whatever its company had done since it was written — and these are introductions. A company that replied to ANOTHER page meanwhile would get one: the server withdraws such a draft (H5) only every 15 minutes and only while it waits, and the Mac's 10 Sept gate has no H5 stop | a company with a reply recorded on ANY row, any date, is never returned; look mode names any draft already returned to such a company, so a person reads that conversation |
+| a dashboard re-queue (same audit action, an email as actor) of a held draft became the draft `--test` watched forever, and `--run` stayed locked | only this script's own returns count (`actor = 'console:root'`) |
+| low: the hourly pace counted RETURNS — a batch that waited 50 minutes then drained let the next out at minute 61, ~20 from one account in 20 minutes | the pace counts a returned draft until an hour after the later of its return and its DELIVERY |
+
+And in the Mac script: **its restart now needs Autopilot OFF** (`DS_AUTOPILOT_OFF=1`) — the Chrome
+check cannot see a send's first seconds (the 10 Sept build claims the draft, takes its reservations and
+asks the 12 s lookup BEFORE Chrome opens), and a restart in that gap leaves a row the old build parks as
+`not-in-thread`; a second `--undo` after a refused restart now finishes it instead of saying "nothing to
+undo"; `--undo` refuses a backup that is not this file with the one line put back; it refuses `sudo`.
+The fix had already been applied without the Autopilot step, so whether that restart left a false
+`not-in-thread` park is a fact for the box (`today.sh`, the "failed" column). 36 checks on the box
+script and 26 in a fake Mac home; every new guard broken on purpose and seen red. **The Mac script has
+still never run on macOS by anyone but the operator.**
+
+**"Today, by sending page" (Sudhanshu: *"add todays insight in the insight also which profile message
+was sent from"*).** `/analytics` stated today's TOTAL in one sentence and every per-page figure on it
+was LIFETIME. It now OPENS with a section of its own: one row per page — sent today, replies found
+today, waiting now, drafts queued today that did not go out, last send — with that page's messages
+underneath (recipient, time, follow-up/replied chips, thread link). `buildTodayBySender`, five queries
+whatever the fleet size, through `memoView`. A review (two lenses, a skeptic per finding) changed four
+things before it shipped, each now tested and broken on purpose:
+
+| first version | now |
+|---|---|
+| per-page counts summed the 400-row LIST, so on a big day a page that sent only in the morning vanished | counts from an uncapped group-by; only the lists are capped, and the section says so |
+| "N replies have come in" — a reply is dated by when the reply check RECORDED it, which can be weeks late | "the reply check found N replies today" |
+| the day total (`fleetUsage`) and the rows read two clocks; the last render before midnight IST said "312 have gone out" over the new day's empty rows | ONE `now` and one midnight IST handed to both |
+| the 18 Nov morning itself (40 written, 40 stopped, 0 sent) read "nothing has gone out" | "N drafts queued today did not go out", per page too (by `queuedAt` — nothing records when a draft failed) |
+
+Kept, after weighing it: the follow-up chip is THIS PAGE's second or later message (`touchNumber > 1`),
+the rule the history table on the same page uses — a page's first message to a company that answered
+another page carries the follow-up copy and is not chipped. Rendered from a production build against a
+scratch Postgres at 1440 and 390 px, and `pnpm ig:layout` passed every page (`/analytics` 40/125
+queries). **IT DOES NOT REACH THE HOSTED DASHBOARD YET**: the web tier is an old build and a web deploy
+still needs a Mac holding the management key. Until then `scripts/today.sh` (read-only, on the box)
+prints the same, with its columns named for exactly what they count (`nth_from_page`,
+`failed_queued_today`, `replies_found`).
+
+**And in the code (`8859e21`), so no later build repeats it:**
+
+| | |
+|---|---|
+| `exists.ts` | `probeHandle` lets `missing` out only while the endpoint has recently returned a REAL page for some handle (a 200 carrying a user, or the schema-bug 400). With no such witness it asks once about a handle that cannot be deleted (`@instagram`); if that is not a real page either, every not-found is `unknown` until a control passes — asked at most once per 30 minutes, through the same gate. `interpretExistence` is unchanged: it reads one response |
+| `deliverOne.ts` | the second net, for an endpoint that serves the control and is still wrong about a class of pages: each park on the lookup's word writes an audit row (`attempt.parked.page-gone-unseen`), at most **2** are believed in any 24 hours fleet-wide, and past that the browser looks |
+
+Tests in both directions (`tests/exists.test.ts`, `tests/deliver-challenged.test.ts`); 12 mutations
+each seen red. Suite 3,750 / 3,754 — the two offline `route-rule` timeouts, and two `official-reach`
+cases that timed out while three review agents shared the machine and pass alone.
+
+**Also found by that workflow, not changed — for whoever touches the pass next:**
+- a passed introduction parked with any code OTHER than `not-in-thread` (`no-message-button`,
+  `no-composer`, `unknown`, …) is not "a message out", so the next pass hands the company to the next
+  never-wrote page; an `unknown` park can hide a delivered message;
+- rule 2 of `TurnPass` runs before the pin, so a never-wrote page RETURNING to availability
+  (@bollywoodchronicle signed in, a flag cleared) is elected by the ordinary walk and drafts beside a
+  waiting introduction. **Do not sign a page in or clear a flag while passed introductions are out;**
+- the breaker's 24-hour window is empty after sixteen silent days: two `not-in-thread` results among
+  the first handful of sends halt the fleet until someone acknowledges it.
+
+66. **A "not found" is a verdict only while the same endpoint is seen answering "found".** An
+    endpoint that has been walled, moved or changed says no to everything; ask it about something
+    that cannot be gone before believing it about something that might be.
+67. **A detector for a rare event that fires on everything is reporting on itself.** Bound what it
+    may do, unattended, at the rate the event really happens — and let the costlier, better witness
+    decide past that.
+68. **Before saying what another build will do, read it from the claim to the drive.** The gate is
+    one stop on that path, not the path.
+
+---
+
+## 17 NOVEMBER — THE FIXES ARE LIVE AND NOTHING WAS LEFT TO SAY, SO A RECIPIENT'S TURN NOW PASSES TO A PAGE THAT NEVER WROTE
+
+**Measured from the Mac Studio, 07:12 IST, with `scripts/check-sending.sh`, after `760d504` was
+deployed on the box (`deploy-worker-on-box.sh`, 01:21 UTC):**
+
+| | |
+|---|---|
+| `760d504` live | the f4dc4b1 sweep discarded the **3** drafts to retired recipients at 07:03 (0 left); the unjudged pass judged its first 30 (16 Nov 423 → 393); 140 classifier calls today, 0 failed |
+| the Chrome window fix | inbox scans unreadable **96/day → 0**; thread reads unreadable ~200/day → 11, the one shown `no-message-button` (a profile with no Message button), not the window |
+| the Mac | AC power, sleep prevented, agent and tunnel running, autopilot on, `activeDevice` = this Mac, four pages signed in |
+| why still zero | `dispatchState` **nothing-waiting**: the planner wrote nothing. All 1,566 live recipients had been messaged; none resting (last delivery 14.6 days ago); every page rotation elected had written before and had no new paid post to cite (`no-new-material-to-reference` ×5,408), while 73 pages that NEVER wrote to a recipient sat behind it as `not-this-senders-turn` |
+| the backlog | the 72 h new-material window (`newMaterialFloor`) means only 15–16 Nov's unjudged posts can still fund a follow-up; 10–14 Nov's cannot, whatever they turn out to be |
+
+**Decided (Sudhanshu, "build it, switched on", with the exposure put first; it was recorded here as
+Tabish's call, and Tabish can reverse it with one Setting row):** the turn PASS — `TurnPass` /
+`passTurn` in `src/outreach/rotation.ts`. After the ordinary walk elects page E: if the recipient
+never replied to any page (`repliedAt` OR `replyPostedAt` — stricter than `isFollowUp`), E has
+delivered to them before and holds no waiting draft, then a never-wrote page already holding a
+waiting draft keeps the turn (no fan-out across passes; since review 3, ANY page with a message out to
+them — waiting, mid-send or parked as maybe-delivered, in the ring or not — means no pass), else — when there is nothing new to say
+(no fresh, unclaimed, describable paid post) — the first AVAILABLE never-wrote page after E in ring
+order writes the standard introduction. Otherwise, or when no such page exists, E: never a refusal,
+so "every page wrote" stays NO_NEW_MATERIAL and never becomes "rotation stuck". Switch
+`passTurnWhenNothingNew`, default **true**.
+
+- The facts are loaded INSIDE rotation (`readTurnHistory`, `turnPassFor`, categories.ts), so the
+  planner, `/targets` and every other caller get them; the caller supplies only the material fact
+  (`nothingNewToSay`), and an unknown one means no pass. The planner gives `describableCampaigns.length
+  === 0`, the recipient's own figure whichever pair asks first. `lastSenderTo` is gone
+  (`readTurnHistory` replaces it, skipping a delivered row with no `sentAt` — Postgres sorted those
+  first).
+- Bounded by everything that already bounds a message: the 7-day allowance is recipient-wide and is
+  checked before rotation, so a pass never buys a message the allowance would refuse (it allows
+  max(1, paid posts naming them in the window) — more than one when several in-window posts name
+  them); ring rule, reply halt, verified-only, no people, pair cap, pace. Unavailable pages (no online Mac, flagged, parked
+  route, pair reply halt) are skipped, so @bollywoodchronicle is never chosen while no Mac holds it.
+- **Exposure, stated:** a company that heard from one page and did not answer hears the same
+  standard introduction from a second page, byte-identical copy under a different page name. And
+  once that introduction is DELIVERED the ordinary walk moves on to the next page after it, which
+  may introduce itself as soon as the allowance permits — a week later with no paid post naming
+  them, or straight away when an in-window post (older than the 72 h new-material window, so no
+  follow-up can cite it) still funds a message. Those ordinary-walk introductions are NOT subject to
+  rule 5's read requirement; it guards the pass only (corrected after review — this line used to
+  say "then a third a week later" as if that were the bound). ~73 introductions are due at once (@bollywoodpaparazzii 40, @totalfilmii 28,
+  @bollywoodsocietyy 5), i.e. about an hour at the fleet's one-a-minute pace.
+- **Server-only.** The Mac's 10 Sept build (`fb1e843` in this repo's history; the box calls it
+  `57faf88`) delivers a passed introduction: its gate has no turn check and its repeat check is
+  PAIR-scoped, walked stop by stop. Deploy: `bash scripts/deploy-worker-on-box.sh <sha>` from the
+  box's console. The screens mirror it (`rest-tally.ts` exposes `turnPassNothingNew`, which
+  `/targets` hands to `whoseTurnForMany`; `/rules` states it from the setting) but reach the hosted
+  dashboard only with the next web-tier build, which still needs a Mac with the management key.
+- Tests: `tests/turn-pass.test.ts` (pure, both directions), `tests/turn-pass-planner.test.ts`
+  (12 scenarios through the real `runOutreach` and both screens). 14 mutations each seen red. The
+  planner-golden fixture is unchanged — none of its recipients has the pass shape, which makes it the
+  tripwire for a pass that fires too widely.
+
+**THE SAME DAY, A REVIEW OF `3e03c67` (most reviewer agents died on the weekly usage limit; the three
+safety findings that came back were checked by reading the code, not taken on trust):**
+
+| finding | verdict | now |
+|---|---|---|
+| the pass reads "no reply recorded" as "did not answer", and from at least 27 Oct to 16 Nov the sweep was nearly blind (the 500x232 windows), so a reply sent then may never have been recorded — and the pass would introduce a second page to a company that answered (the H5 mistake, aimed at the one that engaged) | **REAL.** Absence of data hardening into a verdict, the most repeated defect in this file. The inbox scan now reads every name-matched row of any age, but an unmatched row older than 14 days is never opened, the list is 8 scroll rounds deep, and @bollywoodchronicle's inbox has had no reader since its Mac went | **Rule 5 of `TurnPass`:** the pass waits until EVERY page that delivered to the recipient — retired and unheld pages included — has a vouched read of that conversation (`replyCheckedAt`, written only by a complete read) after its own last message and after `REPLY_READS_TRUSTED_SINCE` (16 Nov 18:05 IST). Switch `passTurnOnlyAfterRead`, default **true**. The planner names the waiting conversations (`… takes over once @x has had the conversation with them read since writing`) and logs `turn passes passed=N waitingForARead=M` once a pass; `/targets` says the same |
+| the rule-4 pin filtered unavailable pages out BEFORE looking for the draft holder, so a holder that went unavailable lost the pin and the next pass wrote a second introduction from another page | **REAL** | the holder is found before availability is asked; an unavailable holder returns E, so the turn goes nowhere new while its introduction waits |
+| the H5 sweep counts only DATED replies, so an undated reply arriving after a passed introduction is drafted does not withdraw it | **UNREACHABLE for the pass.** `plausibleReplyDate` returns our last delivery whenever one exists, so a reply is undated only when nothing was ever delivered to that company — and a pass needs a delivery. `ig:reply` always dates. Not changed: counting undated replies in the sweep would churn an ordinary introduction (discard, redraft, discard) every 15 minutes | — |
+
+**A SECOND REVIEW, of `fa0c635` (one agent, which ran every scenario through the real `runOutreach`
+and gate in a copy of the repo), found more; what was fixed has tests and six more mutations seen red:**
+
+| finding | now |
+|---|---|
+| a passed introduction parked `not-in-thread` was invisible to the pin — neither waiting nor delivered, its route blocked — so the next pass handed delta the byte-identical introduction minutes later, to a company that may already hold charlie's | a `not-in-thread` park counts as an introduction still OUT (`TurnPass.holdsDraft`, loader and tally); the turn stays put until a person settles it |
+| the pin was checked only when the elected page had written before, so when the ordinary walk lands on a page that never wrote, it drafts a second introduction beside one already waiting | **NOT shipped, deliberately.** Checking the pin first was built and it changed `planner-golden` (`pending_draft`, `midsend`): it alters ORDINARY rotation, not just the pass — the per-pair `hasPendingAttempt` shape recorded on 17 Oct as "a recipient-level pending check is its own decision". The allowance still spaces the two deliveries. Tabish's call, with the golden as the tripwire |
+| a reply recorded on a SUPERSEDED draft rather than a delivery: no test held the loader's reply clauses | tested for dated and undated replies, planner and tally |
+| the tally skipped a delivered row with no `sentAt`, the loader counted it — the screens could name a different page | both count it as a page that wrote (its read must then postdate the 16 Nov floor) |
+| an undated reply arriving after a passed introduction is drafted does not withdraw it | **still unreachable in production**: every writer dates a reply whenever anything was delivered (`plausibleReplyDate` falls back to our last send), and a pass needs a delivery. The reviewer seeded one directly. NOT the same as the real gap beside it: **the Mac's 10 Sept gate has no H5 stop and halts replies per PAIR**, so a DATED reply to alpha recorded while charlie's introduction waits is caught only by the server planner's sweep — a window of up to 15 minutes in which the Mac could deliver it. Pre-existing for every introduction; closes only with a Mac update |
+| "never the recipient itself" compares a SenderAccount id with a TargetAccount id, which never coincide | pre-existing and inherited; a self-route cannot exist (`routes.ts`), so the worst case is a group-ring stall, not a message |
+| rule 5 trusts read stamps from the Mac's 10 Sept build, whose inbox fallback (audit C1) can open the wrong conversation for a recipient with no Message button — and under one standard template a stranger's thread holds the identical message, so the completeness check would pass | stated, not fixable from the server: affects only door-less recipients, until the Mac runs a build with the C1 fix |
+
+**A THIRD REVIEW, of `b13242d` — a workflow: three reviewers with distinct lenses (send safety,
+planner/screen agreement, stalls and test holes), each finding reproduced in a copy of the repo,
+then two skeptics per finding trying to refute it. 14 findings, 12 survived, 2 refuted (both about
+the tally's ring for two-group companies — the planner's own ring was right).** Fixed, each with a
+test seen red when its guard is removed:
+
+| finding | now |
+|---|---|
+| **The dashboard could hang.** `buildProspectsPage` (since `3e03c67`) calls `buildRestTally` while holding one of `memoView`'s two slots; two `/targets` renders with different keys across a tally expiry deadlocked every view in the worker until pm2 restarted it. Reproduced with the memo on (it is off under vitest, so no test could see it). Not yet on the hosted dashboard (needs a web-tier build); sending unaffected | `viewMemo.ts`: a call made inside a slot-holding computation (`AsyncLocalStorage`) runs on its parent's slot and never joins an entry still queued for one. Also covers the older `/paid-posts` → `buildCeoView` nesting |
+| the pin and rule 5 saw only never-wrote RING members: a retired or out-of-fleet page's maybe-delivered introduction, a writer's parked follow-up, and a writer's waiting follow-up were all invisible, and the pass drafted an introduction beside each | **rule 4: no pass while ANY page has a message out to them** (waiting, SENDING, or a `not-in-thread` park). An available never-wrote ring member holding one keeps the turn; anything else means E |
+| a kept turn was labelled and logged as a fresh pass, with "has nothing new to say" as the reason | `passKeptFor`, its own sentence ("its introduction to them is already waiting, so it goes before @x") and its own log count (`keptWhileIntroWaits`) |
+| untested: newest-delivery aggregation (loader and tally), a SENDING holder, the describability half of `nothingNewToSay` (planner and tally), the walk reaching the member just before E, a read on a never-delivered row (loader and tally) | each tested; each mutation seen red |
+
+Known and left, low: when rule 5 holds a pass, the rest tally files the company under
+`no-new-material-to-reference` ("waits for their next paid post"), while a read alone would also
+release it; `/targets` and the planner's log name the read.
+
+**What rule 5 costs, stated:** the pass now arrives as fast as the reply sweep reads conversations
+(4 deep reads a 30-minute run, newest-unread first), not as ~73 at once, and a company that
+@bollywoodchronicle or @bachelorssociety ever wrote to is not passed until that page's inbox can be
+read again. **Measure it before judging it:** `scripts/check-sending.sh` section **S2** prints, per
+page, how many unanswered companies it wrote to and how many of those conversations have been read
+since; its `=` row is the number of companies the pass may now reach. Run against a scratch
+Postgres 16 with the real schema before shipping. `passTurnOnlyAfterRead` = false restores
+the record-only pass in one Setting row, accepting the risk above. Tests: 36 pure + 28 planner
+scenarios + 3 memo; every guard added by the three reviews mutation-checked red. Suite **3,727 / 3,729**
+(the two offline `route-rule` timeouts).
+
+**After the deploy of `ad62a53` (17 Nov, 14:23-15:10 IST) the planner logged NO `turn passes` line and `queued=0`** — the line is printed only when a pass, a kept turn or a read-wait happened, so a pass that ends on any earlier rule leaves no trace (owed: log the line always, with the rule that ended each pass). `scripts/explain-turn-pass.sh` (read-only, run on the box) replays `passTurn` rule by rule over the live database and buckets every live verified company by the rule that ended it, with examples, the pages holding messages out and the `not-in-thread` parks by day. Checked against the real `whoseTurn` on a scratch Postgres 16 with the real schema: identical elections and verdicts on 14 seeded companies covering every rule, the FNV start, a group ring with out-of-order positions, and the presence witness on and off.
+
+**AND `ad62a53` HAD NEVER LANDED — the box was still on `760d504` (its `.version`, and no turn-pass code on disk), which is the whole reason for the silence above.** Deployed as `b57fe23` at 15:37 IST; the first planner pass on it logged `turn passes passed=0 keptWhileIntroWaits=0 waitingForARead=40`, `queued=0`. **MEASURED with section 8 of the same script, 17 Nov evening: of those 40 companies, 3 are released as the Mac reads them and 37 are STUCK — @bachelorssociety wrote to every one of the 37 (and @bollywoodchronicle to 25), and no Mac holds either page, so rule 5's read can never happen.** The read queue is no faster route even for held pages: 5,283 conversations are unread since a page last wrote (totalfilmii 1,336, paparazzii 1,328, societyy 1,140, chronicle 840, bachelorssociety 414, madaboutmarketingg 225) against the Mac build's 4 deep reads a 30-minute run (~190/day, never-read first, oldest send first). So with `passTurnOnlyAfterRead` on, the pass releases next to nothing for weeks. Section 7 also showed ~150 `not-in-thread` parks from 2–23 Sept still unsettled — `resolveUncertainSend` has had no caller since 24 Aug — each a permanent block on its route and, under rule 4, on any pass for that company.
+
+**Whether to switch rule 5 off is Tabish's/Sudhanshu's, and section 9 measures the risk first** (`bash etp.sh 9`; sections can be named because the box's browser console scrolls back one screen). It is an ESTIMATE and says so: per page no Mac reads, replies seen / the share of each conversation that something was watching (a read, a recorded reply, or that page's inbox check — before 3 Sept only for companies its name-only matcher could place); for Mac-held pages only the stretch their reader was blind and later sends buried the row (last inbox find before the fix, 27 Oct at the latest → that page's last send before it); the as-seen rate, words-only and no-0-day variants beside it; companies split by what the switch does to them (bucket 5 released at once; 3/4b later; 2/4a/7 introduced by the ordinary walk either way — rule 5 guards the pass only), and the introductions each would receive. Two review rounds (the first version pooled every page and counted a conversation read an hour after writing as a silence; the second credited an inbox check that could not name the company, and gave Mac-held pages zero risk); every number matched a hand calculation on a scratch Postgres 16 with the real schema. **Nothing downstream catches an unseen reply:** the Mac reads a thread only before a follow-up, its gate has no H5 stop, and the server's sweep needs a recorded reply.
+
+**Section 9 then did not finish on the box, and the cause was the diagnostic, not the data.** `bash etp.sh 9` printed nothing: the old version needs about 25 minutes there. Reproduced on a scratch Postgres 16 with the real schema seeded at production size (19k attempts, 6.3k conversations, 270 dated replies, 300k audit rows): 8.7 minutes on one CPU. Two causes, both measured: Postgres JIT spent ~10 s compiling the very large query on every call (a count over one CTE: 10.3 s with jit on, 58 ms off), and CTEs referenced once were inlined, so their correlated subqueries ran per outer row. `run()` now sets `jit = off` and a 180 s `statement_timeout` (`DS_STEP_LIMIT=10min` raises it), the CTEs are `MATERIALIZED`, the per-company never-wrote count is one join, and a failed run ends with a `-- STOPPED` line that survives the `grep '^-- '` its output is filtered with. Section 9 takes 14 s at that size and the whole script 29 s; output is byte-identical to the old version (stdout, stderr, exit code) on a hand-built database reaching all nine buckets, four random ones, nine edge cases, and at 1x and 3x production size. **Still quadratic in the data** (each company rescans the per-conversation rows): about 2 minutes for section 9 at three times 17 Nov's size on one CPU. Every earlier check of this script, both review rounds included, had run on hand-sized seeds.
+
+**A last check of that fix (two lenses, each finding re-run by two skeptics; half the skeptics died on the usage limit) confirmed two things, both in how a person meets the script rather than in its numbers, and both fixed.** (1) `DS_STEP_LIMIT` was validated five lines BEFORE the `-- STOPPED` trap was installed, so the natural slips (`10m`, `600`) left a blank screen through the `grep '^-- '` filter — on the path the STOPPED line itself sends people down. The trap is installed first now; zero is refused (to Postgres it means NO limit) and so is a leading zero (**Postgres reads `010min` as octal, 8 minutes, and rejects `0180s`** — found by running the accepted spellings, not by the check). (2) The hand-over was two unchained lines, so a failed download ran the OLD 25-minute copy still at `/tmp/etp.sh`, and identical output cannot say which version ran. The script now prints one first line naming itself and its step limit (an old copy prints none), and the command is ONE line, chained with `&&`, to a new filename. Also: two orderings had no tie-break (a company in several groups added in the same instant was replayed under whichever group the plan returned first — 21 vs 30 companies in bucket 0 before and after `ANALYZE` on a seeded case, same in old and new; and two pages with equal unread counts in section 8); both carry one now. **The claim, narrowed:** old and new print the same output whenever both finish; on DAMAGED data (a Setting row that passes the shape guard but is not valid JSON or a real date, an infinite timestamp, a duplicated route) they can stop at different steps, in either direction — 12 of 112 seeded comparisons. Not fixed: killed by SIGTERM/SIGHUP the script prints no STOPPED line (both skeptics: not material; the old script printed nothing either), and for a company in several groups the planner itself takes `categories[0]` from an unordered read, so the script's choice there is a guess — its header says so and gives the count query.
+
+**SECTION 9, MEASURED ON THE BOX 18 NOV (an estimate, and the script says so) — the read requirement decides about ONE company, and whether to switch it off is still Tabish's/Sudhanshu's; not switched when written.**
+
+| what `passTurnOnlyAfterRead` = false does to them | companies | expected to have answered unseen (as seen / corrected / words only / no 0-day) | of which on Mac-held pages | chance of at least one | introductions landing on one that answered |
+|---|---|---|---|---|---|
+| held now, released at once | **40** | 0.7 / **1.0** / 0.4 / 1.2 | 0.0 | **65%** | **1.7** |
+| held by a message still out | 393 | 6.7 / 7.3 / 3.9 / 8.7 | 4.7 | ~100% | 0.0 (no free page that never wrote) |
+| every page that can write already has | 851 | 25.4 / 27.7 / 15.5 / 30.7 | 19.3 | ~100% | 0.0 |
+| no page can take a turn | 9 | 0.1 / 0.2 / 0.1 / 0.2 | 0.0 | 16% | 0.0 |
+
+No company is in the "introduced by the ordinary walk either way" buckets. The inputs: pages no Mac reads — @bachelorssociety 430 conversations, 17 replies seen (4.0%; 6.3% of the 269 conversations' worth anything was watching; 175 the August name-only inbox check could not place; last inbox find 1 Sep, last read 11 Sep), @bollywoodchronicle 861, 52 (6.0%; 6.5% corrected; 384 not nameable; 20 Sep, 8 Oct). Mac-held pages, replies seen and the stretch their reader was blind — @bollywoodpaparazzii 91 of 1,380 (6.6%; 21 Oct–2 Nov), @bollywoodsocietyy 59 of 1,202 (4.9%; **23 Sep–1 Nov**, a month longer than the rest), @totalfilmii 101 of 1,446 (7.0%; 27 Oct–1 Nov), @madaboutmarketingg 38 of 236 (16.1%; 27–31 Oct). 365 dated replies: 28% the same day, 78% within a day, 90% within a week, median 0.1 days — replies come fast, so the risk sits in conversations nobody was watching in their first week (the ten riskiest held companies are each 6–7%, all written to by @bachelorssociety on 28–29 Aug and never watched after). **What the switch buys:** about 40 introductions at once and roughly 30 more a week later, i.e. about four replies at the measured one-in-fifteen — it does not restore volume; 851 of 1,293 unanswered companies have heard from every page that can write. **What the table says beyond the switch:** about 36 companies have probably answered with nobody seeing it, about 24 of them on pages the Mac Studio holds (its sweep reaches them only as it works through ~5,300 unread conversations at ~190 a day). The one-line switch (with its `setting.changed` audit row) and its undo were run against a scratch Postgres 16 with the real schema — insert, repeat, undo, and a mangled paste that writes nothing — and are in the session notes, not in the repo.
+
+63. **A rotation that advances only on a delivery stalls on a page that has nothing to deliver.**
+    When the elected page can only send what does not exist, the turn must move to a page that can
+    say something, or the recipient waits on material forever.
+64. **"No reply recorded" is a fact about the reader before it is a fact about the recipient.**
+    Any rule that acts on silence must ask whether anyone looked since the message went out — and
+    after an outage of the reader, the answer is no until someone has.
+65. **A query checked on a hand-sized seed has not been run.** Correct numbers on forty rows say
+    nothing about four minutes of silence on nineteen thousand; time a diagnostic at production
+    size before handing it to someone whose console shows one screen.
+
+---
+
+## 16 NOVEMBER — NOTHING SENT SINCE 2 NOV: CHROME WINDOWS AT 500x232, A CLASSIFIER OUT OF CREDIT, AND NOTHING LEFT TO SAY
+
+**Asked: *"why message not is sending / sales agent is not working".*** Last delivery **2 Nov 15:51**.
+Measured from the Mac Studio with `scripts/check-sending.sh` (read-only; runs ON the sending Mac and
+reads the server's Postgres through that Mac's own tunnel — run it as a FILE by bash, never pasted into
+zsh). The Mac, its tunnel, autopilot, `activeDevice` and the four signed-in pages were all healthy.
+Three independent causes, each enough on its own:
+
+| | measured | fixed by |
+|---|---|---|
+| **every sending profile's Chrome window was 500x232** | ~200 conversation reads a day `unreadable` and 96 inbox scans "no conversation rows matched" since at least 27 Oct (the oldest the error log keeps) — so every follow-up that earned material was parked and **no reply was seen**. `scripts/capture-dm-dom.ts`: the thread's one message matched the reader at 2-3 s after clicking Message and was GONE from the DOM by 4 s; the inbox listed 15 conversations at 1 s and none from 2 s. At 1280x717 the same message stays matched through 16 s, in `div[role=presentation] div[dir=auto]`. `launchProfile` passes `viewport: null` and Chrome restores each profile's saved window placement, so one small session (a small Screen Sharing resolution is the likely way — `screensharingd` was asserting) made every later launch small. A read by hand happened to look at the 2-second mark and worked, which is why the code looked fine | `scripts/fix-chrome-window.ts <handles>` — opens each profile on a blank page, sets 1280x860 through Chrome's own `Browser.setWindowBounds`, closes normally (Chrome saves the placement), reopens and reports. Run 16 Nov 17:45 for paparazzii, madaboutmarketingg, totalfilmii (`reopened at 1280x717 — the new size stuck`); societyy was in use and needs a re-run |
+| **DeepSeek out of credit** | every classify call refused `HTTP 402` 8–10 Nov and 13 Nov 12:30 → 16 Nov 17:31 (6,929 failures in 48 h); posts stored, never judged, so no paid post could fund a follow-up. A working day costs **$0.14–0.18** of model calls | a person topped the account up, 16 Nov ~17:30 |
+| **nothing left to say** | all 1,566 live recipients already messaged; the planner's last slot held 5,421 routes for `no-new-material-to-reference` and wrote nothing. Under the 15 Oct wall the official read carries no tags or `@`, so even judged paid posts rarely name a prospect, and 0 prospects were minted in 7 days. First messages that need no paid post exist — 73 from signed-in pages, 516 from @bollywoodchronicle — but rotation keeps each recipient's turn on a page that has already written, and chronicle is held by no online Mac | **Tabish's** (below) |
+
+**Still a person's, not done:** (1) [DECIDED 17 Nov — built and switched on, see the entry above] whether a recipient's turn may pass to a page that has never
+written to them when the elected page has nothing new to say (Appendix A.9 of the outreach plan — 73
+messages now); (2) signing @bollywoodchronicle in on the Mac Studio (516 first messages, all from one
+account, and only after reads are confirmed working, or introductions land on companies mid-conversation
+with another page); (3) deploying on the box — now the commit that adds the item below, which carries
+`f4dc4b1` too (3 retired drafts still waiting): `bash scripts/deploy-worker-on-box.sh <sha>`, worker only.
+
+**Built the same evening (`src/detection/unjudged.ts`):** posts a classifier outage left unjudged were
+never asked again — the frame re-judge retries a failed FRAME call, never a failed CAPTION call, and only
+`pnpm ig:classify --run` selects `verdictSource: 'none'` (rule 60 again). ~3,000 posts from 9-16 Nov sat
+there. Every primary detection pass now judges up to 30 of them (`UNJUDGED_PER_PASS`), newest first,
+through the detector's own `classify` and the one `judgeWithFrame`, stopping at the first call that does
+not answer, writing only while the row is still unlabelled and unjudged. Log line: *"judged posts a
+classifier outage left unjudged"*. Tests `tests/unjudged-pass.test.ts`, five guards each seen red. The
+expected YIELD is small — 157 judged paid posts in the window produced no new material — but the next
+credit outage no longer leaves a permanent hole.
+**Owed in code:** `launchProfile` should enforce a minimum window on every launch and the readers should
+alarm on a tiny window — which reaches the Mac only with an update path, because the Mac Studio runs the
+10 Sept build `57faf88` and the DMG route needed the Mac that is gone.
+
+61. **A browser's window size is state, and Chrome persists it per profile.** A reader that depends on
+    rendered layout fails silently when the window shrinks; measure the window before blaming the selectors.
+62. **When a guard fails closed for weeks, that is the alarm.** ~200 `unreadable` reads a day for three
+    weeks meant the precondition could not be met, not that Instagram kept misbehaving.
+
+---
+
+## 26 OCTOBER — THE 19–22 OCT QUIET WAS THE SEVEN-DAY RULE ON AN EMPTY LIST; DRAFTS TO RETIRED RECIPIENTS NOW GO
+
+**Asked:** why deliveries fell to 4 / 0 / 1 / 8 a day on 19–22 Oct after 345 and 163 on 17–18 Oct,
+then came back (54 / 202 / 80). **MEASURED on the Mac Studio:** its agent logged ~11,000–12,800
+lines EVERY day 18–24 Oct, `pmset` shows no sleep, and the box's sshd shows its tunnel connected —
+so the Mac was awake and checking every 30 s. The ~10,000 holds a day mean the queue held only a
+handful of drafts, and only two reasons appear: *"no paid post of theirs has been detected and one
+of our pages has already written"* (the material allowance) and *"this recipient is retired"*. The
+17–18 Oct burst wrote to nearly every company the four pages can reach; each then waits seven days
+unless a NEW paid post naming it is detected, and under the Instagram wall (15 Oct) the official
+read carries no tags and, per Meta's docs, no `@`, so almost nothing counts, and no new prospects
+are minted. The recovery is those messages turning a week old. **Not a fault: the fleet now sends in
+weekly waves, capped by its reachable list ÷ 7 days.** The levers are Tabish's (official-read
+captions as naming evidence once a real one is seen; minting under the wall; the allowance itself).
+`scripts/diagnose-send-gap.sh` is the read-only diagnostic used, executed against a scratch Postgres
+16.15 before it was handed over.
+
+**Built the same day (`src/outreach/retiredRecipientDrafts.ts`):** a READY/QUEUED draft to an
+`optedOut` recipient can never be sent, and nothing removed one — `pnpm ig:discard-retired-drafts`
+existed since 23 Aug and nothing ran it (rule 60). Now discarded through `discardAttempt`
+(`onlyWaiting`, plus the new **`onlyIfRecipientRetired`**, which re-asks `pair.target.optedOut`
+INSIDE the update, so an `ig:unretire-target` landing mid-sweep keeps its draft — rule 50) by: the
+planner at the top of every pass, before the waiting depth is read (the backlog, and the net for any
+path or build, including the hosted web tier, which is still the old build); and, best effort after
+the retirement is written, by `removeTarget` (the message now says *"Of those, the N still waiting
+were discarded — they can no longer be sent"*), `ig:retire-target` and `ig:reverify-identity` (whose
+dry run now counts them). Never SENDING, never FAILED, never history. `ig:discard-retired-drafts` is
+that function behind a dry run (its own query read the denormalised `attempt.target`). Tests:
+`tests/retired-recipient-drafts.test.ts` (the real planner, a depth filled by a dead draft, the
+in-statement guard, comment-stripped wiring checks with asserted anchors) and a live case in
+`tests/remove-target-live.test.ts`; every reviewer-proposed break fails a test. Suite **3,645 /
+3,647** (the two offline `route-rule` timeouts), typecheck clean. **Deploy:** worker only
+(`scripts/deploy-worker-on-box.sh <sha>`); the first planner pass after it discards the backlog.
+
+60. **A cleanup that only runs when someone types a command is not running.** Put it on the clock
+    that already runs, and leave the command as a preview of the same function.
+
+---
+
 ## 17 OCTOBER — ONE MISSING MAC JAMMED THE QUEUE
 
 **MEASURED on the box, ~05:40 IST:** zero sends since 16 Oct ~10:00 UTC. `activeDevice` = DMPLs

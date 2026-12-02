@@ -44,6 +44,7 @@ export const SETTING_KEYS = {
   maxWaitingNewBrandDrafts: 'maxWaitingNewBrandDrafts',
   fleetMaxPerHour: 'fleetMaxPerHour',
   fleetMaxPerDay: 'fleetMaxPerDay',
+  senderMaxPerDay: 'senderMaxPerDay',
   fleetMinGapMinutes: 'fleetMinGapMinutes',
   maxSendsPerTick: 'maxSendsPerTick',
   generateMessages: 'generateMessages',
@@ -57,8 +58,17 @@ export const SETTING_KEYS = {
   publisherAsContext: 'publisherAsContext',
   replyResumeHours: 'replyResumeHours',
   crossPageGapHours: 'crossPageGapHours',
+  /** A page with nothing new to say hands the recipient's turn to a page that never wrote. */
+  passTurnWhenNothingNew: 'passTurnWhenNothingNew',
+  passTurnOnlyAfterRead: 'passTurnOnlyAfterRead',
   officialMinFollowers: 'officialMinFollowers',
   celebrityMinFollowers: 'celebrityMinFollowers',
+  /** May a sending Mac read Instagram's EMBED pages for the badge and a post's @mentions. OFF by default. */
+  embedReads: 'embedReads',
+  /** Which client asks those pages: 'node' or 'curl'. */
+  embedTransport: 'embedTransport',
+  /** The most embed pages one Mac asks in any sixty minutes. */
+  embedMaxPerHour: 'embedMaxPerHour',
 } as const
 
 export interface RuntimeSettings {
@@ -141,6 +151,12 @@ export interface RuntimeSettings {
    */
   fleetMaxPerHour: number
   fleetMaxPerDay: number
+  /**
+   * Messages ONE sending account may deliver per IST day (27 Nov 2026, Sudhanshu: "make it
+   * 20 per profile"). Unlimited by default; a Setting row binds it. Protects each account,
+   * where `fleetMaxPerDay` bounds the whole operation.
+   */
+  senderMaxPerDay: number
   /** Minimum minutes between two fleet sends. Stops serialised sends becoming a cluster. */
   fleetMinGapMinutes: number
   /** Sends per dispatcher tick. 1 means spacing is a property of the schedule. */
@@ -358,6 +374,62 @@ export interface RuntimeSettings {
   tagsAsEvidence: boolean
   /** Tell the classifier whose feed a post is from. See detection/publisherContext.ts. */
   publisherAsContext: boolean
+  /**
+   * ── THE TURN PASSES PAST A PAGE WITH NOTHING NEW TO SAY (17 Nov 2026) ──
+   *
+   * ON. When rotation elects a page that has already written to a recipient, and there is no
+   * new paid post for it to follow up on, the turn passes to a page in the ring that has never
+   * written to them, which sends the standard introduction. Sudhanshu's decision, 17 Nov
+   * ("build it, switched on"), with 73 introductions waiting and nothing else sending; Tabish
+   * can switch it off with this one row. The rule, the measurement and the exposure are in
+   * `TurnPass` (outreach/rotation.ts).
+   */
+  passTurnWhenNothingNew: boolean
+  /**
+   * ── …AND ONLY ONCE EVERY PAGE THAT WROTE HAS HAD ITS CONVERSATION READ SINCE (17 Nov 2026) ──
+   *
+   * ON. The pass trusts "no reply recorded", and from at least 27 Oct to 16 Nov the reply sweep
+   * was nearly blind (500x232 Chrome windows), so for a message sent before then that record is
+   * absence of data. A recipient is passed on only when every page that delivered to them has a
+   * vouched read of its conversation (`replyCheckedAt`) after its own last message and after
+   * `REPLY_READS_TRUSTED_SINCE` — rule 5 of `TurnPass`. The reply sweep reads four conversations
+   * a run, so passes arrive as fast as those reads do rather than all at once. OFF passes on
+   * our record of replies alone, accepting that an answer we never saw gets a second
+   * introduction from another page.
+   */
+  passTurnOnlyAfterRead: boolean
+  /**
+   * ── MAY A SENDING MAC READ INSTAGRAM'S EMBED PAGES (26 Nov 2026) ─────────────────────────────
+   *
+   * OFF. With it off nothing asks an embed page and every path behaves exactly as before.
+   *
+   * ON, a Mac that may send (`SEND_ENABLED`; never the server, which is refused there and must not ask) reads
+   * `/<handle>/embed/` for the verified badge when the anonymous feed refuses it, and `/p/<code>/embed/captioned/`
+   * for the @mentions of a paid post that arrived through Meta's official read. Both are anonymous — no login, no
+   * cookie — and both were measured answering the Mac Studio on 26 Nov (`scripts/embed-badge-probe.sh`).
+   *
+   * Switching it on is the operator's decision, to be recorded as theirs, because it changes two things: this
+   * Mac's home address starts asking Instagram a few hundred public pages a day (bounded per pass, and a refusal
+   * closes the door for 15-60 minutes), and the VERIFIED ONLY rule gets a second source for the badge. That
+   * source is proven on two accounts whose answer we hold before it is believed about anyone else
+   * (`embedDoor.ts`), and it never reads a badge off any object but the asked account's own (`embedParse.ts`).
+   */
+  embedReads: boolean
+  /**
+   * The client that asks: 'curl' is the one `embed-badge-probe.sh` used and Instagram answered on 26 Nov; 'node'
+   * is `node:https`, a different client on the wire. A Setting rather than a constant so that if one stops being
+   * answered the other is one row away, with no new Mac build.
+   */
+  embedTransport: 'node' | 'curl'
+  /**
+   * The most embed pages this Mac asks in any sixty minutes, whoever is asking (the post reader, the badge door,
+   * official-page discovery, the twice-daily proof). 40 is CHOSEN, not measured: about 960 a day at the very
+   * most, against the ~2,900 anonymous lookups a day that once got this home address throttled on a different
+   * endpoint. When it is spent the door reports itself closed until the oldest request is an hour old, so every
+   * caller's "this host was told to stop" branch ends its pass — a ceiling, not a queue. A whole number of 1 or
+   * more; switching embed reads OFF is `embedReads`, not a zero here.
+   */
+  embedMaxPerHour: number
 }
 
 function defaults(): RuntimeSettings {
@@ -376,6 +448,7 @@ function defaults(): RuntimeSettings {
     fleetMaxPerHour: FLEET_MAX_PER_HOUR,
     // Unlimited. Tabish's decision, not an oversight — see the interface comment.
     fleetMaxPerDay: FLEET_MAX_PER_DAY,
+    senderMaxPerDay: Number.POSITIVE_INFINITY,
     fleetMinGapMinutes: FLEET_MIN_GAP_MINUTES,
     maxSendsPerTick: MAX_SENDS_PER_TICK,
     // OFF. A model writing the words is Tabish's decision, and `pnpm ig:generate` is how to
@@ -405,8 +478,17 @@ function defaults(): RuntimeSettings {
     // ZERO — no inter-page gap. Tabish, 2026-08-20: "7 day constraint only no other
     // limitation." The mechanism is kept and is one number from being restored.
     crossPageGapHours: 0,
+    // ON — Sudhanshu, 17 Nov. See the interface comment and `TurnPass`.
+    passTurnWhenNothingNew: true,
+    // ON — the pass waits for a read of every writing page's conversation. See the interface.
+    passTurnOnlyAfterRead: true,
     officialMinFollowers: 100_000,
     celebrityMinFollowers: 500_000,
+    // OFF — see the interface comment. Switching it on is the operator's call.
+    embedReads: false,
+    // The client that was MEASURED answering. `pnpm ig:embed-check` says whether 'node' is answered too.
+    embedTransport: 'curl',
+    embedMaxPerHour: 40,
   }
 }
 
@@ -583,6 +665,8 @@ async function readSettings(): Promise<RuntimeSettings> {
     replyHaltScope: parseReplyHaltScope(map.get(SETTING_KEYS.replyHaltScope)),
     tagsAsEvidence: bool(SETTING_KEYS.tagsAsEvidence, d.tagsAsEvidence),
     publisherAsContext: bool(SETTING_KEYS.publisherAsContext, d.publisherAsContext),
+    passTurnWhenNothingNew: bool(SETTING_KEYS.passTurnWhenNothingNew, d.passTurnWhenNothingNew),
+    passTurnOnlyAfterRead: bool(SETTING_KEYS.passTurnOnlyAfterRead, d.passTurnOnlyAfterRead),
     /**
      * Both fleet ceilings accept "unlimited", and for opposite reasons.
      *
@@ -593,12 +677,17 @@ async function readSettings(): Promise<RuntimeSettings> {
      */
     fleetMaxPerHour: num(SETTING_KEYS.fleetMaxPerHour, d.fleetMaxPerHour, { allowUnlimited: true }),
     fleetMaxPerDay: num(SETTING_KEYS.fleetMaxPerDay, d.fleetMaxPerDay, { allowUnlimited: true }),
+    senderMaxPerDay: num(SETTING_KEYS.senderMaxPerDay, d.senderMaxPerDay, { allowUnlimited: true }),
     fleetMinGapMinutes: num(SETTING_KEYS.fleetMinGapMinutes, d.fleetMinGapMinutes),
     maxSendsPerTick: num(SETTING_KEYS.maxSendsPerTick, d.maxSendsPerTick),
     replyResumeHours: num(SETTING_KEYS.replyResumeHours, d.replyResumeHours),
     crossPageGapHours: num(SETTING_KEYS.crossPageGapHours, d.crossPageGapHours),
     officialMinFollowers: num(SETTING_KEYS.officialMinFollowers, d.officialMinFollowers),
     celebrityMinFollowers: num(SETTING_KEYS.celebrityMinFollowers, d.celebrityMinFollowers),
+    embedReads: bool(SETTING_KEYS.embedReads, d.embedReads),
+    // Anything but the two names is the default: a typo must not pick a client nobody chose.
+    embedTransport: ((raw) => (raw === 'node' || raw === 'curl' ? raw : d.embedTransport))(map.get(SETTING_KEYS.embedTransport)?.trim()),
+    embedMaxPerHour: num(SETTING_KEYS.embedMaxPerHour, d.embedMaxPerHour),
   }
 }
 

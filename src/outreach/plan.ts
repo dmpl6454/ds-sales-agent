@@ -28,6 +28,7 @@ import { checkNewBrandTouchCap, checkRecipientIsNotAPerson } from './brandGuards
 import { readNewBrandTouchCounts } from './brandTouchCounts'
 import { discardIntroductionsToRecipientsWhoKnowUs } from './staleIntroductions'
 import { releaseDraftsNoOnlineMacHolds } from './unheldRelease'
+import { discardWaitingDraftsToRetiredRecipients } from './retiredRecipientDrafts'
 /**
  * The ONLY sender this file imports, since Phase 5. `browserSender` was here too and is
  * deliberately not any more: the planner prepares and `dispatchTick` delivers, so a second
@@ -208,6 +209,30 @@ export async function runOutreach(): Promise<PlanSummary> {
     }
   } catch (err) {
     log.alarm('the sweep for introductions to recipients who already know us failed — the gate still refuses them', {
+      error: describeError(err),
+    })
+  }
+
+  /**
+   * ── AND THE DRAFTS TO RETIRED RECIPIENTS (26 Oct 2026) ──────────────────
+   *
+   * A draft to a retired recipient is refused by the gate forever and, until now, nothing ever
+   * removed it — the Mac re-asked the gate about each one every 30 seconds for weeks, and a
+   * touch-1 draft to a brand held a slot of the waiting depth read below. Discarded HERE for the
+   * H5 sweep's reasons (the server runs this whatever autopilot says, and it catches a
+   * retirement made by any path or any build); see retiredRecipientDrafts.ts. Never able to fail
+   * a pass: the gate keeps refusing these meanwhile.
+   */
+  try {
+    const retired = await discardWaitingDraftsToRetiredRecipients({ actor: 'planner' })
+    if (retired.discarded > 0) {
+      log.info('discarded drafts to retired recipients', {
+        discarded: retired.discarded,
+        recipients: retired.byRecipient.map((r) => `@${r.handle}=${r.count}`).join(' '),
+      })
+    }
+  } catch (err) {
+    log.alarm('the sweep for drafts to retired recipients failed — the gate still refuses them', {
       error: describeError(err),
     })
   }
@@ -832,15 +857,42 @@ export async function runOutreach(): Promise<PlanSummary> {
         targetId: pair.targetId,
         unavailable: unavailableSenders,
         fleet: fleetRingByTarget.get(pair.targetId) ?? [],
+        /**
+         * ── IS THERE ANYTHING NEW TO SAY TO THEM? (17 Nov 2026) ──
+         *
+         * The turn PASS reads it (see `TurnPass` in rotation.ts): when the page rotation elects
+         * has written to them before and there is no new paid post a follow-up could describe,
+         * the turn passes to a page that never wrote. `describableCampaigns` is the RECIPIENT's
+         * figure whichever pair asks first — its inputs are the posts naming the recipient, less
+         * the recipient's claims (which contain every pair's own uses), and the subject rule
+         * reads only the recipient — so the answer cannot depend on the order pairs are walked
+         * in, and it is exactly the count the governor refuses an elected follow-up on
+         * (NO_NEW_MATERIAL when no post is fresh, NO_DESCRIBABLE_POST when none is describable).
+         */
+        nothingNewToSay: describableCampaigns.length === 0,
       })
       turnByTarget.set(pair.targetId, turn)
     }
     if (turn.choice.ok && turn.choice.senderId !== pair.senderId) {
+      /* The detail still OPENS "@x is next in …" — scripts/diagnose-send-gap.sh parses that
+         prefix — and says why when the turn was passed, so a page that is not next after the
+         last writer is never a mystery in the log. */
+      const passed = turn.choice.passedFrom
+      const kept = turn.choice.passKeptFor
+      const waitsForRead = turn.choice.passWaitsForRead
       outcomes.push({
         pairKey,
         eligible: false,
         skipReason: 'not-this-senders-turn',
-        skipDetail: `@${turn.choice.handle} is next in ${describeRing(turn)}`,
+        skipDetail: passed
+          ? `@${turn.choice.handle} is next in ${describeRing(turn)} — @${passed.handle} has written to them before and has nothing new to say`
+          : kept
+            ? `@${turn.choice.handle} is next in ${describeRing(turn)} — its introduction to them is already waiting, so it goes before @${kept.handle}`
+          : waitsForRead
+            ? `@${turn.choice.handle} is next in ${describeRing(turn)} — it has nothing new to say, and a page that never wrote ` +
+              `takes over once ${waitsForRead.map((h) => `@${h}`).join(', ')} ${waitsForRead.length === 1 ? 'has' : 'have'} ` +
+              `had the conversation with them read since writing (a reply nobody has looked for is not a reply that never came)`
+            : `@${turn.choice.handle} is next in ${describeRing(turn)}`,
       })
       continue
     }
@@ -1021,6 +1073,22 @@ export async function runOutreach(): Promise<PlanSummary> {
    * same number under `sender-not-active` or `no-session` would be an outage wearing its
    * costume.
    */
+  /**
+   * The turn pass, counted (17 Nov 2026): how many recipients were handed to a page that never
+   * wrote this pass, and how many would have been but are waiting for a read of a conversation
+   * (rule 5 of `TurnPass`). The second number is the one to watch after a deploy: it falls as the
+   * reply sweep reads the conversations, and a figure that never falls means nothing is reading.
+   */
+  const turns = [...turnByTarget.values()].map((t) => t.choice)
+  const passedTurns = turns.filter((c) => c.ok && c.passedFrom).length
+  const keptTurns = turns.filter((c) => c.ok && c.passKeptFor).length
+  const waitingForRead = turns.filter((c) => c.ok && c.passWaitsForRead).length
+  if (passedTurns > 0 || keptTurns > 0 || waitingForRead > 0) {
+    /* `passed` is fresh passes only; `keptWhileIntroWaits` is a turn passed earlier whose
+       introduction has not gone yet, so it is not counted twice. */
+    log.info('turn passes', { passed: passedTurns, keptWhileIntroWaits: keptTurns, waitingForARead: waitingForRead })
+  }
+
   if (summary.skipped > 0) {
     const byReason = new Map<string, number>()
     for (const o of outcomes) {
