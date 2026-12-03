@@ -21,6 +21,8 @@ whenever paid post detected"* and *"dont any midnight message always start at 6a
 | four pages signed out | @totalfilmii, @bollywoodpaparazzii, @bollywoodsocietyy, @madaboutmarketingg lost `sessionid` (and `ds_user_id`) within 8 s, **24 Nov 19:23 IST**; `mid`/`datr`/`ig_did` kept, so an Instagram sign-out, not a wipe. The Mac's presence then listed only chronicle, so rotation gave every new company to chronicle (at its 20/day) and their drafts were released 27 Nov. Signed in again by hand with `pnpm ig:login` 2 Dec 10:47-10:53 (Sudhanshu). Cause of the sign-out not known — ask who manages the accounts |
 | queue full | `maxWaitingNewBrandDrafts` (150) was filled exactly by chronicle's 150 capped first touches, so no other page got a first message (8 drafts in 6 h for the four, 7 sent). **Set to 400 (Sudhanshu, 2 Dec, audit row)**; delivery still bounded by 20/page/day and the gap. Undo: delete the row |
 
+| per-page cap raised | `senderMaxPerDay` 20 → **60 (Sudhanshu, 3 Dec, chose 60 of 40/60/unlimited after the risk was put to him: ~160 waiting are @bollywoodchronicle's, 141 to companies another page already wrote to)**. Audit row `cli:Sudhanshu`. Gap 1 min and 06:00–23:00 unchanged. Undo: write the row back to 20. A checkpoint on any page halts the fleet via the breaker |
+
 **Don't resize the agent's Chrome windows by hand** — Chrome saves the size and the reader goes blind below ~1280 wide.
 
 ---
