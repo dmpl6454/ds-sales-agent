@@ -61,6 +61,8 @@ export const SETTING_KEYS = {
   /** A page with nothing new to say hands the recipient's turn to a page that never wrote. */
   passTurnWhenNothingNew: 'passTurnWhenNothingNew',
   passTurnOnlyAfterRead: 'passTurnOnlyAfterRead',
+  /** Does the GATE hold an already-written draft on the one-message-per-paid-post rule. */
+  materialAllowanceAtSend: 'materialAllowanceAtSend',
   officialMinFollowers: 'officialMinFollowers',
   celebrityMinFollowers: 'celebrityMinFollowers',
   /** May a sending Mac read Instagram's EMBED pages for the badge and a post's @mentions. OFF by default. */
@@ -399,6 +401,19 @@ export interface RuntimeSettings {
    */
   passTurnOnlyAfterRead: boolean
   /**
+   * ── THE ONE-MESSAGE-PER-PAID-POST RULE AT DELIVERY (4 Dec 2026, Sudhanshu) ──────────────────
+   *
+   * ON (default): `materialAllowance` holds a draft whose recipient has already had as many
+   * messages from any page in the window as paid posts naming them. OFF: the GATE stops asking,
+   * so drafts ALREADY WRITTEN are delivered — measured that day, 254 of @bollywoodchronicle's,
+   * mostly to companies another page had written to. The PLANNER (governor) still asks, so no
+   * new drafts are written past the allowance; this releases the existing queue only. Every
+   * other stop still applies (replies, verified, pair cap, per-page cap, pace, window). Decided
+   * by Sudhanshu after the risk was stated: companies that already heard from one of our pages
+   * receive the same introduction from a second. Undo: delete the Setting row.
+   */
+  materialAllowanceAtSend: boolean
+  /**
    * ── MAY A SENDING MAC READ INSTAGRAM'S EMBED PAGES (26 Nov 2026) ─────────────────────────────
    *
    * OFF. With it off nothing asks an embed page and every path behaves exactly as before.
@@ -482,6 +497,8 @@ function defaults(): RuntimeSettings {
     passTurnWhenNothingNew: true,
     // ON — the pass waits for a read of every writing page's conversation. See the interface.
     passTurnOnlyAfterRead: true,
+    // ON — Tabish's rule. OFF is Sudhanshu's 4 Dec decision, a Setting row. See the interface.
+    materialAllowanceAtSend: true,
     officialMinFollowers: 100_000,
     celebrityMinFollowers: 500_000,
     // OFF — see the interface comment. Switching it on is the operator's call.
@@ -667,6 +684,7 @@ async function readSettings(): Promise<RuntimeSettings> {
     publisherAsContext: bool(SETTING_KEYS.publisherAsContext, d.publisherAsContext),
     passTurnWhenNothingNew: bool(SETTING_KEYS.passTurnWhenNothingNew, d.passTurnWhenNothingNew),
     passTurnOnlyAfterRead: bool(SETTING_KEYS.passTurnOnlyAfterRead, d.passTurnOnlyAfterRead),
+    materialAllowanceAtSend: bool(SETTING_KEYS.materialAllowanceAtSend, d.materialAllowanceAtSend),
     /**
      * Both fleet ceilings accept "unlimited", and for opposite reasons.
      *

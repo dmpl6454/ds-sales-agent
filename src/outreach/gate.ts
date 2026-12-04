@@ -949,7 +949,11 @@ export async function recheckBeforeSend(
     senderCohortCleared: ladder.ok,
     senderCohortDetail: ladder.ok ? undefined : ladder.detail,
     ...splitParks(parked, senderId, new Date()),
-    material: materialAllowance({ campaignsInWindow: targetCampaigns, deliveredInWindow: targetDelivered }),
+    /* OFF (Sudhanshu, 4 Dec) releases drafts ALREADY WRITTEN; the planner still asks the rule,
+       so nothing new is written past it. See `materialAllowanceAtSend` in settings.ts. */
+    material: settings.materialAllowanceAtSend
+      ? materialAllowance({ campaignsInWindow: targetCampaigns, deliveredInWindow: targetDelivered })
+      : { held: false, allowance: Math.max(1, targetCampaigns), delivered: targetDelivered },
     /**
      * §3.5: "connected" means a cookie on disk AND nothing has since proved it dead. A
      * dead session found during a real send writes `sessionInvalidAt`, and folding it in

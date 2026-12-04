@@ -459,3 +459,45 @@ describe('a reply halts the page that got it, and — by default — only that p
     expect(gate.reason).toBe(RESEND_BLOCKS.TARGET_REPLIED)
   })
 })
+
+/**
+ * `materialAllowanceAtSend` (Sudhanshu, 4 Dec 2026): OFF lets the GATE deliver a draft already
+ * written that the one-message-per-paid-post rule would hold. Both directions, against the real
+ * gate: ON holds it as `material-exhausted`; OFF reaches the next stop (NO_SESSION — a seeded
+ * account can never hold a session), so the absence of the material stop IS the release.
+ */
+describe('materialAllowanceAtSend', () => {
+  const OTHER = 'seeded_material_sender'
+  beforeEach(async () => {
+    // No paid post names the recipient, and the earlier delivery carries no reply, so the
+    // only thing standing between the other page's draft and NO_SESSION is the allowance.
+    await prisma.detectedCampaign.deleteMany({})
+    await prisma.outreachAttempt.update({
+      where: { id: 'delivered' },
+      data: { status: 'SENT', repliedAt: null, replyPostedAt: null, replyText: null },
+    })
+    await prisma.senderAccount.create({
+      data: { id: OTHER, handle: OTHER, displayName: OTHER, cohort: 1, status: 'ACTIVE',
+        personaName: '', personaRole: '', personaBrand: '', personaPhone: '', personaEmail: '' },
+    })
+    await prisma.outreachPair.create({ data: { id: 'pair_material', senderId: OTHER, targetId: TARGET } })
+    await prisma.outreachAttempt.create({
+      data: { id: 'waiting_material', pairId: 'pair_material', senderId: OTHER, targetId: TARGET,
+        variantId: 'v4', touchNumber: 1, renderedBody: 'an introduction from a second page', status: 'READY' },
+    })
+  })
+
+  it('ON (the default): the second page\'s draft is held by the allowance', async () => {
+    const gate = await recheckBeforeSend(await attemptForGate('waiting_material'), { unattended: true })
+    if (gate.ok) throw new Error('unexpected: a seeded account cannot be clear to send')
+    expect(gate.reason).toBe(RESEND_BLOCKS.MATERIAL_EXHAUSTED)
+  })
+
+  it('OFF: the allowance no longer holds it at the gate', async () => {
+    await prisma.setting.create({ data: { key: 'materialAllowanceAtSend', value: 'false' } })
+    const gate = await recheckBeforeSend(await attemptForGate('waiting_material'), { unattended: true })
+    if (gate.ok) throw new Error('unexpected: a seeded account cannot be clear to send')
+    expect(gate.reason).not.toBe(RESEND_BLOCKS.MATERIAL_EXHAUSTED)
+    expect(gate.reason).toBe(RESEND_BLOCKS.NO_SESSION)
+  })
+})
