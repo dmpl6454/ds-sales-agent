@@ -23,6 +23,7 @@ whenever paid post detected"* and *"dont any midnight message always start at 6a
 
 | per-page cap raised | `senderMaxPerDay` 20 → **60 (Sudhanshu, 3 Dec, chose 60 of 40/60/unlimited after the risk was put to him: ~160 waiting are @bollywoodchronicle's, 141 to companies another page already wrote to)**. Audit row `cli:Sudhanshu`. Gap 1 min and 06:00–23:00 unchanged. Undo: write the row back to 20. A checkpoint on any page halts the fleet via the breaker |
 | raised again | `senderMaxPerDay` 60 → **100 (Sudhanshu, 4 Dec)**. Measured first: chronicle sent 59 between 06:00 and 08:11 IST and then sat at its limit; the other four pages had 0 waiting; all 249 waiting drafts were chronicle's; 13 `navigation` failures in 12 h (page not yet known). Undo: write 60 back |
+| why nothing after 08:18 (4 Dec) | NOT the cap. 09:10–09:52 the four re-signed pages failed the pre-send identity check (`web_form_data` answered ~1 KB JSON with no username, then answered normally — `ig:login` confirmed all four by 16:30); 20 such drafts re-queued with audit rows (refused before anything was typed). Chronicle's whole queue (254) is held by the MATERIAL ALLOWANCE — companies another page already wrote to, waiting for a new paid post naming them. So the 249 'backlog' is not sendable on any cap; it releases as paid posts arrive or the 7-day windows age. b2a4203 makes the identity refusal record the reply's shape (keys/message only) |
 
 **Don't resize the agent's Chrome windows by hand** — Chrome saves the size and the reader goes blind below ~1280 wide.
 
