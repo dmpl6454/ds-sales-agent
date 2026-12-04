@@ -439,8 +439,29 @@ export function readIdentityResponse(status: number, contentType: string, body: 
    */
   return {
     kind: 'no-answer',
-    detail: `HTTP ${status} ${contentType || 'no content-type'} (${body.length}b)`,
+    detail: `HTTP ${status} ${contentType || 'no content-type'} (${body.length}b)${describeShape(parsed)}`,
   }
+}
+
+/**
+ * What an unanswered JSON reply LOOKED like, so the next failure can be diagnosed from the
+ * log instead of guessed at (4 Dec: four pages failed this check for an hour on a ~1 KB JSON
+ * reply and the error recorded only its size). KEY NAMES only, plus Instagram's own short
+ * `message`/`status` strings — never form values, because `form_data` carries the account's
+ * email and phone number.
+ */
+function describeShape(parsed: unknown): string {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return ''
+  const o = parsed as Record<string, unknown>
+  const short = (v: unknown) => (typeof v === 'string' ? v.slice(0, 80).replace(/\s+/g, ' ') : undefined)
+  const fd = o.form_data
+  const parts = [`keys=${Object.keys(o).slice(0, 15).join(',')}`]
+  if (fd && typeof fd === 'object' && !Array.isArray(fd)) parts.push(`form_data keys=${Object.keys(fd).slice(0, 25).join(',')}`)
+  const message = short(o.message)
+  if (message) parts.push(`message="${message}"`)
+  const st = short(o.status)
+  if (st) parts.push(`status=${st}`)
+  return ` [${parts.join('; ')}]`
 }
 
 /**

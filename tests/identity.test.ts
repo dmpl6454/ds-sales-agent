@@ -129,3 +129,20 @@ describe('looksLoggedOut', () => {
     expect(looksLoggedOut(0)).toBe(false)
   })
 })
+
+describe('an unanswered reply says what it looked like (4 Dec)', () => {
+  it('names the keys and Instagram\'s message, never form values', () => {
+    const body = JSON.stringify({
+      form_data: { email: 'secret@x.com', phone_number: '+910000000000', full_name: 'Total Filmi' },
+      message: 'challenge_required',
+      status: 'fail',
+    })
+    const r = readIdentityResponse(200, 'application/json', body)
+    expect(r.kind).toBe('no-answer')
+    if (r.kind !== 'no-answer') return
+    expect(r.detail).toContain('form_data keys=email,phone_number,full_name')
+    expect(r.detail).toContain('message="challenge_required"')
+    expect(r.detail).not.toContain('secret@x.com')
+    expect(r.detail).not.toContain('+910000000000')
+  })
+})
