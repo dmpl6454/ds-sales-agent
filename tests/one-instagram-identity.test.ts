@@ -43,6 +43,9 @@ describe('one anonymous Instagram identity', () => {
       // from inside a signed-in Chrome). That is the web identity legitimately, and it is not
       // an anonymous read — this test is about sessionless reads only.
       if (file.includes('/outreach/browser/')) continue
+      // identityProbe.ts asks those same web endpoints from inside the signed-in profile, as a
+      // diagnostic of identify() itself — the logged-in web identity, not an anonymous read.
+      if (file.endsWith('/scripts/identityProbe.ts')) continue
       // feed.ts is checked below, with its one sanctioned exception cut out first.
       if (file.endsWith('/detection/feed.ts')) continue
       const src = readFileSync(file, 'utf8')

@@ -358,7 +358,7 @@ export type IdentityResult =
   | { kind: 'unknown'; detail: string }
 
 /** The web app's own app id. Used by every first-party call below. */
-const IG_APP_ID = '936619743392459'
+export const IG_APP_ID = '936619743392459'
 
 /**
  * What ONE identity response established. `no-answer` is the whole point of this type.
@@ -465,6 +465,66 @@ function describeShape(parsed: unknown): string {
 }
 
 /**
+ * ── WHO IS SIGNED IN, READ FROM THE FEED PAGE ITSELF (5 Dec 2026) ─────────────────────────────
+ *
+ * MEASURED 5 Dec on @bollywoodchronicle's profile, signed in (no password box, every session
+ * cookie present): `accounts/edit/web_form_data` answered the 634 KB SPA shell, `users/<id>/info`
+ * 429, `i.instagram …/info` 403 "something went wrong", and `web_profile_info` 404 for the
+ * account's own handle — so every send refused at the identity check while the page plainly
+ * showed who was signed in. The feed page carries Instagram's own viewer object:
+ *
+ *   "xdt_viewer":{"user":{"username":"bollywoodchronicle","id":"<the ds_user_id cookie>",…
+ *
+ * PURE. Only that object counts — the handle also appears in the stories tray and the profile
+ * header, and a DIFFERENT account whose feed shows one of our pages would carry those too. And it
+ * counts only when its `id` equals the session cookie's user id, so a stale or foreign viewer
+ * object cannot vouch. Every `"xdt_viewer":{"user":` on the page must agree, or the answer is
+ * null. A raw `"xdt_viewer"` cannot come from typed text: inside page data a quote typed by a
+ * person is escaped (`\"`), and in markup it is an entity. Null is "could not tell", never a
+ * verdict — the caller falls back to the endpoints and then to `unknown`.
+ */
+export function readViewerFromPage(html: string, sessionUserId: string): string | null {
+  const marker = '"xdt_viewer":{"user":'
+  const answers = new Set<string>()
+  let at = html.indexOf(marker)
+  while (at !== -1) {
+    const obj = sliceJsonObject(html, at + marker.length)
+    if (!obj) return null
+    let user: Record<string, unknown>
+    try {
+      user = JSON.parse(obj) as Record<string, unknown>
+    } catch {
+      return null
+    }
+    const id = typeof user.id === 'string' ? user.id : typeof user.pk === 'string' ? user.pk : null
+    const name = typeof user.username === 'string' ? user.username.toLowerCase() : null
+    if (!id || !name || id !== sessionUserId || !/^[a-z0-9._]{1,30}$/.test(name)) return null
+    answers.add(name)
+    at = html.indexOf(marker, at + marker.length)
+  }
+  return answers.size === 1 ? [...answers][0]! : null
+}
+
+/** The JSON object starting at `start` (which must be `{`), string-aware; null if unbalanced. */
+function sliceJsonObject(text: string, start: number): string | null {
+  if (text[start] !== '{') return null
+  let depth = 0
+  let inString = false
+  for (let i = start; i < text.length && i < start + 200_000; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') depth++
+    else if (ch === '}' && --depth === 0) return text.slice(start, i + 1)
+  }
+  return null
+}
+
+/**
  * Positive evidence of being logged out, taken from the PAGE rather than an endpoint.
  *
  * Needed because a revoked session keeps its `sessionid` on disk, so "a session cookie
@@ -519,7 +579,17 @@ export async function identify(page: Page): Promise<IdentityResult> {
   // Positive evidence: there is no session here to be signed in with.
   if (!userId) return { kind: 'logged-out' }
 
-  const unanswered: string[] = []
+  /* The page first: it costs no request, and since 5 Dec the endpoints answer a web page or
+     a 429 — asking them on every send is load on a service already telling us to slow down. */
+  for (let i = 0; i < 8; i++) {
+    const html = await page.content().catch(() => '')
+    const viewer = readViewerFromPage(html, userId)
+    if (viewer) return { kind: 'logged-in', username: viewer }
+    if (html.includes('"xdt_viewer"')) break
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+
+  const unanswered: string[] = ['feed page → no viewer object matching the session']
   for (const endpoint of IDENTITY_ENDPOINTS) {
     try {
       const res = await page.request.get(endpoint.url(userId), { headers: { 'x-ig-app-id': IG_APP_ID } })

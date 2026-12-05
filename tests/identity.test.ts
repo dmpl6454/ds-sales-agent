@@ -146,3 +146,38 @@ describe('an unanswered reply says what it looked like (4 Dec)', () => {
     expect(r.detail).not.toContain('+910000000000')
   })
 })
+
+import { readViewerFromPage } from '@/outreach/browser/session'
+
+/* Fragments as MEASURED on @bollywoodchronicle's signed-in feed, 5 Dec 2026 (ids replaced). */
+const ID = '31000000001'
+const tray = `"user":{"pk":"${ID}","username":"bollywoodchronicle","live_broadcast_visibility":null}`
+const header = `"should_show_public_contacts":true,"username":"bollywoodchronicle","is_supervised_user":false`
+const viewer = (name: string, id: string) =>
+  `"__typename":"XDTReelDict"}]},"xdt_viewer":{"user":{"username":"${name}","id":"${id}","profile_pic_url":"https:\\/\\/x\\/a.jpg?a=1&b={2}"}}`
+const page = (...parts: string[]) => `<html><script type="application/json">{${parts.join(',')}}</script></html>`
+
+describe('readViewerFromPage — who is signed in, from the feed page itself', () => {
+  it('reads the viewer object when its id is the session user', () => {
+    expect(readViewerFromPage(page(tray, header, viewer('bollywoodchronicle', ID)), ID)).toBe('bollywoodchronicle')
+  })
+  it('a page that only MENTIONS the handle (tray, header) vouches for nothing', () => {
+    expect(readViewerFromPage(page(tray, header), ID)).toBeNull()
+  })
+  it('a viewer object for a different session id vouches for nothing', () => {
+    expect(readViewerFromPage(page(viewer('bollywoodchronicle', '999')), ID)).toBeNull()
+  })
+  it('reports a DIFFERENT signed-in account as that account, so the wrong-account guard fires', () => {
+    expect(readViewerFromPage(page(tray, viewer('someoneelse', ID)), ID)).toBe('someoneelse')
+  })
+  it('two viewer objects that disagree give no answer', () => {
+    expect(readViewerFromPage(page(viewer('a', ID), viewer('b', ID)), ID)).toBeNull()
+  })
+  it('typed text cannot forge it: an escaped quote is not the marker', () => {
+    const typed = `"caption":"\\"xdt_viewer\\":{\\"user\\":{\\"username\\":\\"bollywoodchronicle\\",\\"id\\":\\"${ID}\\"}}"`
+    expect(readViewerFromPage(page(typed), ID)).toBeNull()
+  })
+  it('a cut-off object gives no answer', () => {
+    expect(readViewerFromPage(`"xdt_viewer":{"user":{"username":"bollywoodchronicle","id":"${ID}"`, ID)).toBeNull()
+  })
+})

@@ -13,7 +13,7 @@
  * Writes nothing to the database. Close nothing else; the agent's Chrome must not hold this
  * profile (turn Autopilot off first).
  */
-import { launchProfile, sessionUserId } from '@/outreach/browser/session'
+import { IG_APP_ID, launchProfile, sessionUserId } from '@/outreach/browser/session'
 
 const handle = (process.argv[2] ?? '').replace(/^@/, '').toLowerCase()
 if (!/^[a-z0-9._]{1,30}$/.test(handle)) {
@@ -53,7 +53,7 @@ async function main() {
 
     if (!id) return
     const csrf = cookies.find((c) => c.name === 'csrftoken')?.value ?? ''
-    const base = { 'x-ig-app-id': '936619743392459' }
+    const base = { 'x-ig-app-id': IG_APP_ID }
     const xhr = { ...base, 'x-requested-with': 'XMLHttpRequest', 'x-csrftoken': csrf, referer: 'https://www.instagram.com/' }
     const probes: [string, string, Record<string, string>][] = [
       ['web_form_data (as the agent asks)', 'https://www.instagram.com/api/v1/accounts/edit/web_form_data/', base],
