@@ -39,6 +39,15 @@ async function main() {
     console.log('password box ', passwordFields, passwordFields > 0 ? '(a login form is showing)' : '(no login form)')
     console.log('cookies      ', ['sessionid', 'ds_user_id', 'csrftoken', 'mid', 'ig_did', 'datr'].map((n) => `${n}=${names.has(n) ? 'yes' : 'NO'}`).join(' '))
     console.log('page names   ', `"username":"${handle}" appears ${html.split(`"username":"${handle}"`).length - 1}x;`, id ? `user id appears ${html.split(id).length - 1}x` : 'no user id cookie')
+    /* The page's own copy of "who is signed in": print each place the handle appears, with the
+       user id and any long number masked, so a reader can be built from OBSERVED bytes. */
+    let at = -1, n = 0
+    while ((at = html.indexOf(`"username":"${handle}"`, at + 1)) !== -1 && n++ < 5) {
+      let w = html.slice(Math.max(0, at - 220), at + 220)
+      if (id) w = w.split(id).join('<SESSION_USER_ID>')
+      w = w.replace(/\d{9,}/g, '<NUM>').replace(/https?:\/\/[^"\s]+/g, '<URL>').replace(/\s+/g, ' ')
+      console.log(`  [${n}] …${w}…`)
+    }
     const checkpoint = /challenge|checkpoint|suspended|confirm it.s you|suspicious/i.test(page.url() + ' ' + (await page.title().catch(() => '')))
     if (checkpoint) console.log('!! the page looks like a CHECKPOINT — stop and report this')
 
