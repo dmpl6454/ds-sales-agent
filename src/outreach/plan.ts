@@ -442,6 +442,21 @@ export async function runOutreach(): Promise<PlanSummary> {
   )
 
   /**
+   * WHICH PAGES HOLD A WAITING DRAFT TO EACH RECIPIENT (6 Dec 2026) — read once, and kept
+   * current as this pass writes drafts, for the "another page's introduction is waiting" stop
+   * below. One query, not one per pair.
+   */
+  const waitingSendersByTarget = new Map<string, Set<string>>()
+  for (const r of await prisma.outreachAttempt.findMany({
+    where: { targetId: { in: [...new Set(pairs.map((p) => p.targetId))] }, status: { in: ['QUEUED', 'READY', 'SENDING'] } },
+    select: { targetId: true, senderId: true },
+  })) {
+    const set = waitingSendersByTarget.get(r.targetId) ?? new Set<string>()
+    set.add(r.senderId)
+    waitingSendersByTarget.set(r.targetId, set)
+  }
+
+  /**
    * The fleet ring per recipient, from the routes that ALREADY EXIST.
    *
    * `pairs` is scoped to `fleetMember: true` above, so grouping it is exactly the set of
@@ -907,6 +922,25 @@ export async function runOutreach(): Promise<PlanSummary> {
     }
 
     /**
+     * A FIRST message waits while ANOTHER page already holds a waiting draft to this recipient
+     * (6 Dec 2026). Drafts moved off a page at its daily limit — or any draft written while
+     * rotation now elects a different page — must not be joined by a second introduction from
+     * the page rotation elects, and with `materialAllowanceAtSend` off the gate would not stop
+     * it. Asked only of the ELECTED page, after rotation, so every other page keeps its
+     * "not this page's turn" reason. Follow-ups are untouched: this pair has delivered before.
+     */
+    const otherPagesWaiting = [...(waitingSendersByTarget.get(pair.targetId) ?? [])].some((id) => id !== pair.senderId)
+    if (touches === 0 && otherPagesWaiting) {
+      outcomes.push({
+        pairKey,
+        eligible: false,
+        skipReason: 'another-page-intro-waiting',
+        skipDetail: 'another of our pages already has an introduction to them waiting',
+      })
+      continue
+    }
+
+    /**
      * ── THE PERSONA GATE AND PERSONA VALIDATION ARE GONE (2026-08-18) ──────────
      *
      * The standard message is sent verbatim with no greeting and no signature (Tabish:
@@ -1034,6 +1068,9 @@ export async function runOutreach(): Promise<PlanSummary> {
       // delivered by a tick or is waiting for a human.
       if (result.status === 'READY' || result.status === 'QUEUED') {
         totalSentEver += 1
+        const set = waitingSendersByTarget.get(pair.targetId) ?? new Set<string>()
+        set.add(pair.senderId)
+        waitingSendersByTarget.set(pair.targetId, set)
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

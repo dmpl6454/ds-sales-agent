@@ -210,9 +210,11 @@ const MARKETING_TEMPLATE = `Hi,We’re the Mad About Marketing network, reaching
  * middle of the order, and it swallowed eight real cases, two of them the ones meant to pin
  * "they know us never expires" and the undated reply. Measured, not derived: a cap of 29 refused
  * sugarcosmetics and titan, which is how the count of 30 was confirmed; society→brandfunded then
- * made it 31, and the filler test below is what re-confirms the arithmetic on every run.
+ * made it 31, and the filler test below is what re-confirms the arithmetic on every run. 6 Dec
+ * 2026: 29 — pending_draft and midsend no longer get a second introduction while chronicle's
+ * waits (`another-page-intro-waiting`), so the cap drops by those two.
  */
-const MAX_WAITING_NEW_BRAND_DRAFTS = 32
+const MAX_WAITING_NEW_BRAND_DRAFTS = 30
 
 const CHRONICLE = senderId('bollywoodchronicle')
 const SOCIETY = senderId('bollywoodsocietyy')
@@ -562,7 +564,7 @@ function serialise(g: PlannerGolden): string {
 }
 
 /** Reasons that come AFTER the governor said yes: rotation's, and the two brand guards'. */
-const POST_GOVERNOR_REASONS = new Set<string>(['not-this-senders-turn', 'empty-ring', 'all-unavailable', ...Object.values(BRAND_BLOCKS)])
+const POST_GOVERNOR_REASONS = new Set<string>(['not-this-senders-turn', 'another-page-intro-waiting', 'empty-ring', 'all-unavailable', ...Object.values(BRAND_BLOCKS)])
 
 await seed()
 const { result: summary, queries } = await countQueries(() => runOutreach())
