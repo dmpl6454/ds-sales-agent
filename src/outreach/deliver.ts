@@ -3,6 +3,8 @@ import { env } from '@/lib/env'
 import { log } from '@/lib/logger'
 import { getSettings, type RuntimeSettings } from '@/lib/settings'
 import { deliverOne, type DeliverOneResult } from './deliverOne'
+import { fairOrder } from './fairOrder'
+import { DELIVERED_STATUSES } from '@/lib/constants'
 
 /**
  * Deliver messages that are ALREADY waiting.
@@ -107,12 +109,27 @@ export async function deliverWaiting(opts: DeliverOptions = {}): Promise<Deliver
     return out
   }
 
-  const waiting = await prisma.outreachAttempt.findMany({
+  const queued = await prisma.outreachAttempt.findMany({
     where: { status: 'READY' },
     include: { pair: { include: { sender: true, target: true } } },
     orderBy: { queuedAt: 'asc' },
   })
-  if (waiting.length === 0) return out
+  if (queued.length === 0) return out
+  /** Fair across pages — see fairOrder.ts. One grouped query, whatever the fleet size. */
+  /* Order is not a safety property — every draft still meets the full gate — so a failed
+     read falls back to interleaving with no recency, never to skipping the tick. */
+  const lastDelivered = new Map<string, Date>()
+  try {
+    const lastSends = await prisma.outreachAttempt.groupBy({
+      by: ['senderId'],
+      where: { status: { in: [...DELIVERED_STATUSES] }, sentAt: { not: null } },
+      _max: { sentAt: true },
+    })
+    for (const r of lastSends) if (r._max.sentAt) lastDelivered.set(r.senderId, r._max.sentAt)
+  } catch (err) {
+    log.warn('could not read each page\'s last send — interleaving without it', { error: String(err) })
+  }
+  const waiting = fairOrder(queued, (a) => a.pair.sender.id, lastDelivered)
 
   /**
    * Accounts Instagram flagged DURING this run.
