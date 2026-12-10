@@ -162,6 +162,30 @@ const schema = z.object({
     .optional()
     .transform((v) => (v && v.trim() !== '' ? v.trim() : null))
     .pipe(z.string().regex(/^\d+$/, 'META_IG_USER_ID must be the numeric Instagram user id').nullable()),
+  /**
+   * WHATSAPP REPLY ALERTS (10 Dec 2026, Sudhanshu): a WhatsApp message to a person's phone
+   * whenever a company REPLIES on Instagram — never for our own messages. Meta's official
+   * WhatsApp Cloud API, sent from the business's own WhatsApp Business number. DORMANT unless
+   * the token, the phone-number id and at least one recipient are all set. SERVER ONLY.
+   *
+   * The token is a secret: read where it is used (replyAlerts.ts), never logged.
+   */
+  WHATSAPP_TOKEN: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
+  /** The WhatsApp Business phone number's id (a long number from WhatsApp Manager — not the phone number). */
+  WHATSAPP_PHONE_NUMBER_ID: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() !== '' ? v.trim() : null))
+    .pipe(z.string().regex(/^\d+$/, 'WHATSAPP_PHONE_NUMBER_ID must be the numeric id from WhatsApp Manager').nullable()),
+  /** Who receives the alerts: one or more phone numbers, country code first, no "+", comma-separated. */
+  WHATSAPP_ALERT_TO: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(',').map((x) => x.replace(/[\s+()-]/g, '')).filter((x) => x !== ''))
+    .pipe(z.array(z.string().regex(/^\d{8,15}$/, 'WHATSAPP_ALERT_TO numbers must be digits with the country code, e.g. 919812345678'))),
+  /** The approved message template's name and language (WhatsApp Manager → Message templates). */
+  WHATSAPP_TEMPLATE: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : 'reply_alert')),
+  WHATSAPP_TEMPLATE_LANG: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : 'en')),
   /** Graph API version. Documented default only — never measured from here. */
   META_GRAPH_VERSION: z
     .string()

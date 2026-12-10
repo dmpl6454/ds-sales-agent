@@ -1,0 +1,57 @@
+# WhatsApp alerts for Instagram replies
+
+When a company replies to one of our pages on Instagram, the server sends a WhatsApp message to
+the numbers in `WHATSAPP_ALERT_TO`: who replied, to which page, what they said, and a link to the
+conversation. Our own messages never alert. Runs every 2 minutes on the server
+(`src/notify/replyAlerts.ts`); dormant until configured.
+
+How fast: a reply is alerted once the reply sweep on the Mac has recorded it (it reads inboxes
+every 30 minutes, and before every follow-up), then within 2 minutes.
+
+## 1. A WhatsApp Business number on the business's Meta account
+
+business.facebook.com → WhatsApp Manager (or developers.facebook.com → your app → add the
+"WhatsApp" product). Add a phone number that is NOT already used in the WhatsApp app on a phone.
+Note its **Phone number ID** (a long number shown under API Setup).
+
+## 2. A permanent token
+
+Business Settings → Users → System users → (the existing system user, or add one) → Generate
+token → choose the app → permissions `whatsapp_business_messaging` and
+`whatsapp_business_management` → never expires. Assign the WhatsApp account to that system user.
+
+## 3. The message template — must be approved before anything sends
+
+WhatsApp Manager → Message templates → Create:
+
+- Category: **Utility**
+- Name: **reply_alert**
+- Language: **English** (code `en`)
+- Body (four variables, exactly in this order):
+
+```
+New reply on Instagram. {{1}} replied to our page {{2}}: "{{3}}". Open the conversation: {{4}}
+```
+
+Sample values for the review: `Crocs India (@crocsindia)`, `@bollywoodchronicle`,
+`Hi, please share your rate card`, `https://www.instagram.com/direct/inbox/`.
+
+## 4. On the server
+
+Add to `/opt/ds-sales-agent/.env` (never paste the token into chat):
+
+```
+WHATSAPP_TOKEN="..."
+WHATSAPP_PHONE_NUMBER_ID="..."
+WHATSAPP_ALERT_TO="91XXXXXXXXXX"
+```
+
+More than one recipient: comma-separated. Then:
+
+```
+pm2 restart ds-sales-worker --update-env
+pnpm ig:whatsapp-test
+```
+
+The test sends one sample alert. The first real pass starts from "now" — earlier replies are not
+re-sent. Turn alerts off by removing the three lines and restarting the worker.
