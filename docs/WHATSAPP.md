@@ -44,7 +44,12 @@ Add to `/opt/ds-sales-agent/.env` (never paste the token into chat):
 WHATSAPP_TOKEN="..."
 WHATSAPP_PHONE_NUMBER_ID="..."
 WHATSAPP_ALERT_TO="91XXXXXXXXXX"
+WHATSAPP_APP_SECRET="..."   # only if the app has "Require app secret" on
 ```
+
+If a call answers "API calls from the server require an appsecret_proof argument", the app has
+"Require app secret" on: add the App Secret (developers.facebook.com → the app → App settings →
+Basic). The alerts then send `appsecret_proof` = HMAC-SHA256(token, secret) with every call.
 
 More than one recipient: comma-separated. Then:
 

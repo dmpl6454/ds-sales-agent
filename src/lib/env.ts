@@ -183,6 +183,13 @@ const schema = z.object({
     .optional()
     .transform((v) => (v ?? '').split(',').map((x) => x.replace(/[\s+()-]/g, '')).filter((x) => x !== ''))
     .pipe(z.array(z.string().regex(/^\d{8,15}$/, 'WHATSAPP_ALERT_TO numbers must be digits with the country code, e.g. 919812345678'))),
+  /**
+   * The Meta app's App Secret, when the app has "Require app secret" switched on — then every
+   * server call must carry `appsecret_proof` = HMAC-SHA256(token, secret). Optional; a secret.
+   */
+  WHATSAPP_APP_SECRET: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
+  /** The WhatsApp Business Account id. Informational (lookups); sending uses the phone-number id. */
+  WHATSAPP_ACCOUNT_ID: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
   /** The approved message template's name and language (WhatsApp Manager → Message templates). */
   WHATSAPP_TEMPLATE: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : 'reply_alert')),
   WHATSAPP_TEMPLATE_LANG: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : 'en')),

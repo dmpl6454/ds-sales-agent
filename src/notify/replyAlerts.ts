@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { env } from '@/lib/env'
 import { log, describeError } from '@/lib/logger'
@@ -68,7 +69,12 @@ export function alertParams(r: ReplyForAlert): [string, string, string, string] 
 }
 
 async function sendTemplate(to: string, params: string[]): Promise<{ ok: true } | { ok: false; detail: string }> {
-  const url = `https://graph.facebook.com/${env.META_GRAPH_VERSION}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`
+  /* An app with "Require app secret" on refuses a server call without this proof
+     ("API calls from the server require an appsecret_proof argument" — measured 17 Dec). */
+  const proof = env.WHATSAPP_APP_SECRET
+    ? `?appsecret_proof=${createHmac('sha256', env.WHATSAPP_APP_SECRET).update(env.WHATSAPP_TOKEN ?? '').digest('hex')}`
+    : ''
+  const url = `https://graph.facebook.com/${env.META_GRAPH_VERSION}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages${proof}`
   try {
     const res = await fetch(url, {
       method: 'POST',
