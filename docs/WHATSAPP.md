@@ -26,12 +26,15 @@ WhatsApp Manager → Message templates → Create:
 
 - Category: **Utility**
 - Name: **reply_alert**
-- Language: **English** (code `en`)
+- Language: **English (US)** (code `en_US` — set `WHATSAPP_TEMPLATE_LANG="en_US"`)
 - Body (four variables, exactly in this order):
 
 ```
-New reply on Instagram. {{1}} replied to our page {{2}}: "{{3}}". Open the conversation: {{4}}
+New reply on Instagram. {{1}} replied to our page {{2}}: "{{3}}". Open the conversation: {{4}} and reply from Instagram.
 ```
+
+Meta refuses a body that starts or ends with a variable, hence the closing words. The language
+chosen here must match `WHATSAPP_TEMPLATE_LANG` (`en` for "English", `en_US` for "English (US)").
 
 Sample values for the review: `Crocs India (@crocsindia)`, `@bollywoodchronicle`,
 `Hi, please share your rate card`, `https://www.instagram.com/direct/inbox/`.
