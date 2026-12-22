@@ -132,6 +132,13 @@ describe('a pass', () => {
     expect(asked).toEqual(['lenskart'])
     expect(await nameSearchPass()).toMatchObject({ postsRead: 0, calls: 0 })
   })
+  it('searches names the model knows before the ones it does not, whatever the post order', async () => {
+    await post('1', 'Unknown Helpline and Lenskart')
+    online([{ name: 'Unknown Helpline', handles: [] }, { name: 'Lenskart', handles: ['lenskart'] }])
+    await nameSearchPass()
+    expect(asked[0]).toBe('lenskart')
+    expect(asked.slice(-3)).toEqual(['unknownhelpline', 'unknownhelplineofficial', 'unknownhelplineindia'])
+  })
   it('prefers the Indian page of a global brand', async () => {
     await post('1', 'The new Motorola is here')
     accounts.set('motorola', { name: 'Motorola', followers: 753_387 }).set('motorolain', { name: 'Motorola India', followers: 300_000 })
@@ -202,7 +209,7 @@ describe('a pass', () => {
   })
   it('stays inside its request limit', async () => {
     for (let i = 0; i < 6; i++) await post(String(i), 'Alpha Foods, Bravo Foods, Carol Foods, Delta Foods')
-    online(['Alpha', 'Bravo', 'Carol', 'Delta'].map((n) => ({ name: `${n} Foods`, handles: [] })))
+    online(['Alpha', 'Bravo', 'Carol', 'Delta'].map((n) => ({ name: `${n} Foods`, handles: [`${n.toLowerCase()}x`] })))
     const s = await nameSearchPass()
     expect(s.calls).toBeLessThanOrEqual(14)
     expect(s.namesWaiting).toBe(2)

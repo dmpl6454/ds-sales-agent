@@ -44,6 +44,8 @@ const ACCOUNT_CALLS_PER_PASS = 14
 const MAX_USAGE_PCT = 50
 const NAMES_PER_POST = 5
 const HANDLES_PER_NAME = 7
+/** For a name the model suggested no account for. */
+const HANDLES_FOR_AN_UNKNOWN_NAME = 3
 const SEARCHED_AGAIN_AFTER_DAYS = 30
 /** Below this it is nearly always a namesake, and each one costs the Mac a badge read. */
 const MIN_FOLLOWERS = 1_000
@@ -129,7 +131,7 @@ export function readNames(content: string, postText: string, publisher: { handle
 export function handlesToTry(a: NamedAccount): string[] {
   const base = a.name.toLowerCase().replace(/[^a-z0-9]/g, '')
   const usual = base.length >= 3 ? [base, `${base}official`, `${base}india`, `${base}in`, `${base}_official`, `${base}.official`, `${base}_india`] : []
-  return [...new Set([...a.handles, ...usual])].filter((h) => HANDLE.test(h)).slice(0, HANDLES_PER_NAME)
+  return [...new Set([...a.handles, ...usual])].filter((h) => HANDLE.test(h)).slice(0, a.handles.length > 0 ? HANDLES_PER_NAME : HANDLES_FOR_AN_UNKNOWN_NAME)
 }
 
 let restUntil = 0
@@ -306,69 +308,71 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
     a.handles.some((h) => nameOf.has(h) && (nameMatches(a.name, nameOf.get(h)!) || squash(h).startsWith(squash(a.name))))
   let silent = 0
 
-  for (const p of posts) {
-    for (const a of named.get(postEntity(p.id)) ?? []) {
-      const key = nameEntity(a.name)
-      if (searched.has(key)) continue
-      if (holds(a)) {
-        searched.add(key)
-        s.alreadyOurs += 1
-        continue
-      }
-      const tries = handlesToTry(a).filter((h) => !handlesHeld.has(h))
-      if (tries.length === 0) continue
+  /* Names the model could put an account to come first. MEASURED 22 Dec: newest-first spent two runs on
+     small businesses it did not recognise (1 of 11 found) while well-known names waited behind them —
+     and an account nobody has heard of rarely carries the blue tick it would need. */
+  const queue = posts.flatMap((p) => (named.get(postEntity(p.id)) ?? []).map((a) => ({ p, a })))
+  for (const { p, a } of [...queue.filter((q) => q.a.handles.length > 0), ...queue.filter((q) => q.a.handles.length === 0)]) {
+    const key = nameEntity(a.name)
+    if (searched.has(key)) continue
+    if (holds(a)) {
       searched.add(key)
-      if (unclear.isCoolingOff(key)) {
-        s.namesWaiting += 1
-        continue
-      }
-      if (s.stopped === null && s.calls + tries.length > maxCalls) s.stopped = 'this pass’s limit'
-      if (s.stopped !== null) {
-        s.namesWaiting += 1
-        continue
-      }
-      const hits: FoundAccount[] = []
-      /* An answer is stored only when every handle that mattered was answered. */
-      let complete = true
-      for (const [n, handle] of tries.entries()) {
-        const r = await readOfficialAccount(handle)
-        s.calls += 1
-        if (r.kind === 'stop') {
-          complete = false
-          /* One silence may be this handle's; two in a row are the network's, and a pause is final. */
-          silent += 1
-          if (silent >= 2 || !graphCooldown().open) s.stopped = r.why
-          else unclear.note(key)
-          break
-        }
-        silent = 0
-        if (r.kind === 'unclear') complete = false
-        if (r.kind === 'found' && nameMatches(a.name, r.name) && (r.followers ?? 0) >= MIN_FOLLOWERS) {
-          hits.push({ name: a.name, handle: r.handle, accountName: r.name, followers: r.followers, campaignId: p.id, shortcode: p.shortcode })
-          if ((r.followers ?? 0) >= CLEARLY_THEM && ((n === 0 && a.handles.includes(handle)) || indian(hits.at(-1)!))) {
-            complete = true
-            if (r.usagePct >= MAX_USAGE_PCT) s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
-            break
-          }
-        }
-        if (r.usagePct >= MAX_USAGE_PCT) {
-          s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
-          if (n < tries.length - 1) complete = false
-          break
-        }
-      }
-      if (!complete) {
-        if (s.stopped === null) unclear.note(key)
-        s.namesWaiting += 1
-        continue
-      }
-      s.namesSearched += 1
-      /* The Indian page first, then the largest. Two are kept: a fan page can outgrow the real one, and
-         only the badge tells them apart. The Mac adds one per name, in this order. */
-      const best = hits.sort((x, y) => Number(indian(y)) - Number(indian(x)) || (y.followers ?? 0) - (x.followers ?? 0)).slice(0, 2)
-      s.found.push(...best)
-      await prisma.auditLog.create({ data: { actor: 'name-search', action: SEARCHED, entity: key, detail: JSON.stringify(best) } })
+      s.alreadyOurs += 1
+      continue
     }
+    const tries = handlesToTry(a).filter((h) => !handlesHeld.has(h))
+    if (tries.length === 0) continue
+    searched.add(key)
+    if (unclear.isCoolingOff(key)) {
+      s.namesWaiting += 1
+      continue
+    }
+    if (s.stopped === null && s.calls + tries.length > maxCalls) s.stopped = 'this pass’s limit'
+    if (s.stopped !== null) {
+      s.namesWaiting += 1
+      continue
+    }
+    const hits: FoundAccount[] = []
+    /* An answer is stored only when every handle that mattered was answered. */
+    let complete = true
+    for (const [n, handle] of tries.entries()) {
+      const r = await readOfficialAccount(handle)
+      s.calls += 1
+      if (r.kind === 'stop') {
+        complete = false
+        /* One silence may be this handle's; two in a row are the network's, and a pause is final. */
+        silent += 1
+        if (silent >= 2 || !graphCooldown().open) s.stopped = r.why
+        else unclear.note(key)
+        break
+      }
+      silent = 0
+      if (r.kind === 'unclear') complete = false
+      if (r.kind === 'found' && nameMatches(a.name, r.name) && (r.followers ?? 0) >= MIN_FOLLOWERS) {
+        hits.push({ name: a.name, handle: r.handle, accountName: r.name, followers: r.followers, campaignId: p.id, shortcode: p.shortcode })
+        if ((r.followers ?? 0) >= CLEARLY_THEM && ((n === 0 && a.handles.includes(handle)) || indian(hits.at(-1)!))) {
+          complete = true
+          if (r.usagePct >= MAX_USAGE_PCT) s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
+          break
+        }
+      }
+      if (r.usagePct >= MAX_USAGE_PCT) {
+        s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
+        if (n < tries.length - 1) complete = false
+        break
+      }
+    }
+    if (!complete) {
+      if (s.stopped === null) unclear.note(key)
+      s.namesWaiting += 1
+      continue
+    }
+    s.namesSearched += 1
+    /* The Indian page first, then the largest. Two are kept: a fan page can outgrow the real one, and
+       only the badge tells them apart. The Mac adds one per name, in this order. */
+    const best = hits.sort((x, y) => Number(indian(y)) - Number(indian(x)) || (y.followers ?? 0) - (x.followers ?? 0)).slice(0, 2)
+    s.found.push(...best)
+    await prisma.auditLog.create({ data: { actor: 'name-search', action: SEARCHED, entity: key, detail: JSON.stringify(best) } })
   }
   log.info('name search pass', {
     posts: s.posts, nameNobody: s.nameNobody, postsRead: s.postsRead, postsWaiting: s.postsWaiting, namesSearched: s.namesSearched,
