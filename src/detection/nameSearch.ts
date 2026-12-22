@@ -28,7 +28,7 @@ import { graphConfigured, graphCooldown, readOfficialAccount } from './graphFeed
  *      the politician rule and the recipient cross-check decide as for every other company.
  *
  * NOTHING HERE ADMITS OR CONTACTS ANYONE. Answers are audit rows because the box's deploy refuses a
- * schema change: `post.names-read` per post, `name.searched` per name. A call that failed stores
+ * schema change: `post.names-read` per post, `name.searched-2` per name. A call that failed stores
  * nothing and is asked again.
  */
 const MODEL = 'deepseek-v4-flash'
@@ -38,17 +38,24 @@ const REST_AFTER_FAILURE_MS = 10 * 60_000
 
 export const NAME_SEARCH_DAYS = 7
 const POSTS_PER_PASS = 15
-/** Detection spends about 70 of roughly 200 calls an hour; this adds at most 48. */
-const ACCOUNT_CALLS_PER_PASS = 12
+/** Detection spends about 70 of roughly 200 calls an hour; this adds at most 56. */
+const ACCOUNT_CALLS_PER_PASS = 14
 /** Stop here: past it a rate limit would blind DETECTION, which reads through the same token. */
 const MAX_USAGE_PCT = 50
 const NAMES_PER_POST = 5
-const HANDLES_PER_NAME = 6
+const HANDLES_PER_NAME = 7
 const SEARCHED_AGAIN_AFTER_DAYS = 30
 /** Below this it is nearly always a namesake, and each one costs the Mac a badge read. */
 const MIN_FOLLOWERS = 1_000
-/** A matching account this large ends the search for that name. */
+/**
+ * A matching account this large ends the search for that name — when it is the model's first choice or
+ * calls itself Indian. MEASURED 22 Dec: "Motorola" stopped at the global @motorola (753,000) while
+ * @motorolain, "Motorola India" (1.47M), was never asked.
+ */
 const CLEARLY_THEM = 100_000
+const indian = (f: { accountName: string | null }): boolean => /\bindia\b/i.test(f.accountName ?? '')
+/** The search's stored answers. Renamed when the search itself changes, so old misses are asked again. */
+const SEARCHED = 'name.searched-2'
 const HANDLE = /^[a-z0-9._]{3,30}$/
 
 /* CONSTANT. Nothing is interpolated, ever: the prompt cache needs an identical prefix. */
@@ -121,7 +128,7 @@ export function readNames(content: string, postText: string, publisher: { handle
 /** PURE. The handles worth one official request each: the suggested ones, then the usual spellings. */
 export function handlesToTry(a: NamedAccount): string[] {
   const base = a.name.toLowerCase().replace(/[^a-z0-9]/g, '')
-  const usual = base.length >= 3 ? [base, `${base}official`, `${base}india`, `${base}_official`, `${base}.official`, `${base}_india`] : []
+  const usual = base.length >= 3 ? [base, `${base}official`, `${base}india`, `${base}in`, `${base}_official`, `${base}.official`, `${base}_india`] : []
   return [...new Set([...a.handles, ...usual])].filter((h) => HANDLE.test(h)).slice(0, HANDLES_PER_NAME)
 }
 
@@ -284,7 +291,7 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
   const searched = new Set(
     (
       await prisma.auditLog.findMany({
-        where: { action: 'name.searched', at: { gte: daysAgo(SEARCHED_AGAIN_AFTER_DAYS) } },
+        where: { action: SEARCHED, at: { gte: daysAgo(SEARCHED_AGAIN_AFTER_DAYS) } },
         select: { entity: true },
       })
     ).map((r) => r.entity),
@@ -338,7 +345,7 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
         if (r.kind === 'unclear') complete = false
         if (r.kind === 'found' && nameMatches(a.name, r.name) && (r.followers ?? 0) >= MIN_FOLLOWERS) {
           hits.push({ name: a.name, handle: r.handle, accountName: r.name, followers: r.followers, campaignId: p.id, shortcode: p.shortcode })
-          if ((r.followers ?? 0) >= CLEARLY_THEM) {
+          if ((r.followers ?? 0) >= CLEARLY_THEM && ((n === 0 && a.handles.includes(handle)) || indian(hits.at(-1)!))) {
             complete = true
             if (r.usagePct >= MAX_USAGE_PCT) s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
             break
@@ -356,10 +363,11 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
         continue
       }
       s.namesSearched += 1
-      /* The two largest: a fan page can outgrow the real one, and only the badge tells them apart. */
-      const best = hits.sort((x, y) => (y.followers ?? 0) - (x.followers ?? 0)).slice(0, 2)
+      /* The Indian page first, then the largest. Two are kept: a fan page can outgrow the real one, and
+         only the badge tells them apart. The Mac adds one per name, in this order. */
+      const best = hits.sort((x, y) => Number(indian(y)) - Number(indian(x)) || (y.followers ?? 0) - (x.followers ?? 0)).slice(0, 2)
       s.found.push(...best)
-      await prisma.auditLog.create({ data: { actor: 'name-search', action: 'name.searched', entity: key, detail: JSON.stringify(best) } })
+      await prisma.auditLog.create({ data: { actor: 'name-search', action: SEARCHED, entity: key, detail: JSON.stringify(best) } })
     }
   }
   log.info('name search pass', {
@@ -373,7 +381,7 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
 /** For the Mac: accounts found by name, newest first, and whether the server is searching at all. */
 export async function foundAccounts(now = new Date()): Promise<{ found: FoundAccount[]; running: boolean }> {
   const rows = await prisma.auditLog.findMany({
-    where: { action: 'name.searched', at: { gte: daysAgo(14, now) } },
+    where: { action: SEARCHED, at: { gte: daysAgo(14, now) } },
     orderBy: { at: 'desc' },
     select: { at: true, detail: true },
   })

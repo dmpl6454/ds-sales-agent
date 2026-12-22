@@ -76,10 +76,10 @@ describe('reading the names', () => {
     expect(readNames('nope', '', PUB)).toBeNull()
     expect(readNames('{}', '', PUB)).toBeNull()
   })
-  it('tries the suggested handles first, and never more than six', () => {
+  it('tries the suggested handles first, and never more than seven', () => {
     const t = handlesToTry({ name: 'Vicco Labs', handles: ['viccolabs', 'vicco'] })
     expect(t.slice(0, 3)).toEqual(['viccolabs', 'vicco', 'viccolabsofficial'])
-    expect(t).toHaveLength(6)
+    expect(t).toHaveLength(7)
   })
 })
 
@@ -132,6 +132,12 @@ describe('a pass', () => {
     expect(asked).toEqual(['lenskart'])
     expect(await nameSearchPass()).toMatchObject({ postsRead: 0, calls: 0 })
   })
+  it('prefers the Indian page of a global brand', async () => {
+    await post('1', 'The new Motorola is here')
+    accounts.set('motorola', { name: 'Motorola', followers: 753_387 }).set('motorolain', { name: 'Motorola India', followers: 300_000 })
+    online([{ name: 'Motorola', handles: ['motorolaindia', 'motorola'] }])
+    expect((await nameSearchPass()).found.map((f) => f.handle)).toEqual(['motorolain', 'motorola'])
+  })
   it('refuses a namesake and a tiny account', async () => {
     await post('1', 'Philips India launch')
     accounts.set('philips', { name: 'Philips', followers: 900_000 }).set('philipsindia', { name: 'Philips India', followers: 40 })
@@ -153,7 +159,7 @@ describe('a pass', () => {
     online([{ name: 'Lenskart', handles: [] }])
     usage = 60
     expect(await nameSearchPass()).toMatchObject({ namesSearched: 0, namesWaiting: 1, calls: 1, stopped: expect.stringMatching(/60%/) })
-    expect(await prisma.auditLog.count({ where: { action: 'name.searched' } })).toBe(0)
+    expect(await prisma.auditLog.count({ where: { action: 'name.searched-2' } })).toBe(0)
   })
   it('one handle with no usable answer does not hold up the next name, now or next pass', async () => {
     await post('1', 'Badco Foods and Lenskart')
@@ -198,7 +204,7 @@ describe('a pass', () => {
     for (let i = 0; i < 6; i++) await post(String(i), 'Alpha Foods, Bravo Foods, Carol Foods, Delta Foods')
     online(['Alpha', 'Bravo', 'Carol', 'Delta'].map((n) => ({ name: `${n} Foods`, handles: [] })))
     const s = await nameSearchPass()
-    expect(s.calls).toBeLessThanOrEqual(12)
+    expect(s.calls).toBeLessThanOrEqual(14)
     expect(s.namesWaiting).toBe(2)
   })
 })
