@@ -124,14 +124,24 @@ export function checkIntroTemplate(template: string): string | null {
   return null
 }
 
+/** The network's size, in Sudhanshu's words (22 Dec). A claim about us: change it only when he does. */
+export const NETWORK_LINE =
+  'We have more than 100 pages and accounts with a total audience of over 400 million across Facebook, Instagram, YouTube and Snapchat.'
+
 /**
- * The fleet's CURRENT message with a personal opening — their wording kept, only the greeting
- * changed. Null when it does not open with "Hi,".
+ * The fleet's CURRENT message with a personal opening and the network's size after its first
+ * sentence — the rest of their wording kept. Null when it does not open with "Hi,".
  */
 export function personalise(current: string): string | null {
-  const m = /^hi\s*,\s*/i.exec(current.trim())
+  const text = current.trim()
+  const m = /^hi\s*,\s*/i.exec(text)
   if (!m) return null
-  return `Hi {{name}},[[ we saw {{campaign}} and would love to amplify it further.]] ${current.trim().slice(m[0].length)}`
+  const rest = text.slice(m[0].length)
+  const first = /^[\s\S]*?[.!](?=\s)/.exec(rest)?.[0] ?? ''
+  const withSize = rest.includes(NETWORK_LINE)
+    ? rest
+    : [first, NETWORK_LINE, rest.slice(first.length).trim()].filter((x) => x !== '').join(' ')
+  return `Hi {{name}},[[ we saw {{campaign}} and would love to amplify it further.]] ${withSize}`
 }
 
 /**

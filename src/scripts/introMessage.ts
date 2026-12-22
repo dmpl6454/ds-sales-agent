@@ -5,8 +5,8 @@
  *   --fleet marketing    that fleet instead of bollywood
  *   --page <handle>      wording for one of our pages only (others keep the fleet's)
  *   --text "Hi {{name}},[[ we saw {{campaign}}.]] We're …"
- *                        your own wording; without it, the saved personalised wording, or the
- *                        fleet's current message with a personal opening
+ *                        your own wording; without it, the fleet's current message with a
+ *                        personal opening and the size of our network
  *   --run                switch this wording on for new drafts
  *   --off                go back to the plain message
  */
@@ -61,11 +61,13 @@ async function main(): Promise<void> {
     return
   }
 
-  const text = (arg('--text') ?? introTemplateFor(settings.introTemplates, slug, page ?? '') ?? personalise(current.body) ?? '').trim()
+  const text = (arg('--text') ?? personalise(current.body) ?? '').trim()
   if (text === '') stop('The current message does not open with "Hi,", so give the wording with --text.')
   const problem = checkIntroTemplate(text)
   if (problem) stop(problem)
 
+  const inForce = introTemplateFor(settings.introTemplates, slug, page ?? '')
+  console.log(inForce === null ? 'Personalised wording is OFF now.\n' : inForce === text ? 'This wording is ON now.\n' : `ON NOW, a different wording:\n${inForce}\n`)
   console.log(`WORDING (${slug}${page ? `, @${page} only` : ''})\n${text}\n`)
 
   /* Routes whose page has never written: the ones a first message could go out on. */

@@ -24,12 +24,12 @@ const { getSettings } = await import('@/lib/settings')
 const { runOutreach } = await import('@/outreach/plan')
 const { isStandardMessageBody, templateForSettings, SINGLE_TEMPLATE_MIDDLE } = await import('@/outreach/fleetTemplate')
 const { checkTemplateBody } = await import('@/outreach/templateGuard')
-const { checkIntroTemplate, introTemplateFor, introTemplateKey, personalise, renderIntroduction, renderedFrom } = await import(
+const { checkIntroTemplate, introTemplateFor, introTemplateKey, NETWORK_LINE, personalise, renderIntroduction, renderedFrom } = await import(
   '@/outreach/introTokens'
 )
 
 const T = personalise(SINGLE_TEMPLATE_MIDDLE)!
-const REST = SINGLE_TEMPLATE_MIDDLE.slice('Hi,'.length)
+const REST = T.slice(T.indexOf(']] ') + 3)
 
 describe('the grammar', () => {
   it('fills the greeting and the campaign', () => {
@@ -39,6 +39,11 @@ describe('the grammar', () => {
   })
   it('reads naturally when we know neither', () => {
     expect(renderIntroduction(T, {})).toBe(`Hi, ${REST}`)
+  })
+  it('states the size of the network once, after the first sentence, and keeps the rest', () => {
+    expect(REST.split(NETWORK_LINE)).toHaveLength(2)
+    expect(REST.replace(`${NETWORK_LINE} `, '')).toBe(SINGLE_TEMPLATE_MIDDLE.slice('Hi,'.length))
+    expect(personalise('Hi,one line with no full stop')).toContain(`${NETWORK_LINE} one line`)
   })
   it('keeps a $ in a name', () => {
     expect(renderIntroduction('Hi {{name}}, x', { name: 'A$&B' })).toBe('Hi A$&B, x')
