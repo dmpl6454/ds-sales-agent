@@ -9,8 +9,9 @@ import { generateMessageBody } from './generate'
 import { brandFirstTouch, publisherDisplayName, describeRecency } from './brandPitch'
 import { greetableName, renderMessage } from './render'
 import type { FleetTemplate } from './fleetTemplate'
-import { introTemplateFor, renderIntroduction, usesToken } from './introTokens'
+import { introTemplateFor, plainOpening, renderIntroduction, usesToken } from './introTokens'
 import { usableBrandName } from './usableName'
+import { writeOpening } from './postOpening'
 import {
   followUpPostReference,
   followUpSubject,
@@ -535,9 +536,15 @@ export async function composeIntroduction(args: {
   pairId: string
   pageName: string | null
   now: Date
+  /** False skips the model and shows the plain opening — for counting, never for a draft. */
+  readPost?: boolean
 }): Promise<{ body: string; campaignId: string | null }> {
   let named: { id: string; postedAt: Date; subject: string } | null = null
-  if (usesToken(args.template, 'campaign')) {
+  let written: string | null = null
+  const stored = usableBrandName(args.target.displayName, args.target.handle)
+  const name = stored === null ? null : greetableName(stored)
+  const wantsOpening = usesToken(args.template, 'opening')
+  if (wantsOpening || usesToken(args.template, 'campaign')) {
     const [watchChannels, personHandles] = await Promise.all([
       readWatchChannels(),
       readPersonHandles([args.target.handle]),
@@ -549,12 +556,29 @@ export async function composeIntroduction(args: {
       now: args.now,
       watchChannels,
     })
+    if (named && wantsOpening && args.readPost !== false) {
+      const post = await prisma.detectedCampaign.findUnique({
+        where: { id: named.id },
+        select: { caption: true, frameText: true },
+      })
+      if (post) {
+        written = await writeOpening({
+          recipientName: name,
+          handle: args.target.handle,
+          subject: named.subject,
+          caption: post.caption,
+          frameText: post.frameText,
+          watchChannels,
+        })
+      }
+    }
   }
-  const name = usableBrandName(args.target.displayName, args.target.handle)
+  const campaign = named ? followUpPostReference({ postedAt: named.postedAt, subject: named.subject }) : null
   return {
     body: renderIntroduction(args.template, {
-      name: name === null ? null : greetableName(name),
-      campaign: named ? followUpPostReference({ postedAt: named.postedAt, subject: named.subject }) : null,
+      name,
+      opening: written ?? (campaign ? plainOpening(campaign) : null),
+      campaign,
       page: args.pageName,
     }),
     campaignId: named?.id ?? null,

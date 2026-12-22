@@ -13,6 +13,8 @@ vi.mock('@/detection/igHttp', async (o) => ({
   },
 }))
 
+/* No test may reach the model: a laptop's .env can hold a real key. */
+process.env.DEEPSEEK_API_KEY = ''
 process.env.DRY_RUN = 'false'
 process.env.MAX_TOTAL_SENDS = 'unlimited'
 process.env.HOOK_MAX_AGE_HOURS = '72'
@@ -24,17 +26,18 @@ const { getSettings } = await import('@/lib/settings')
 const { runOutreach } = await import('@/outreach/plan')
 const { isStandardMessageBody, templateForSettings, SINGLE_TEMPLATE_MIDDLE } = await import('@/outreach/fleetTemplate')
 const { checkTemplateBody } = await import('@/outreach/templateGuard')
-const { checkIntroTemplate, introTemplateFor, introTemplateKey, NETWORK_LINE, personalise, renderIntroduction, renderedFrom } = await import(
+const { checkIntroTemplate, introTemplateFor, introTemplateKey, NETWORK_LINE, personalise, plainOpening, renderIntroduction, renderedFrom } = await import(
   '@/outreach/introTokens'
 )
 
 const T = personalise(SINGLE_TEMPLATE_MIDDLE)!
-const REST = T.slice(T.indexOf(']] ') + 3)
+const REST = T.slice('Hi {{name}}, {{opening}} '.length)
+const PLAIN = 'we saw your Toxic placement on 12 Dec and would love to amplify it further.'
 
 describe('the grammar', () => {
   it('fills the greeting and the campaign', () => {
-    expect(renderIntroduction(T, { name: 'Nykaa', campaign: 'your Toxic placement on 12 Dec' })).toBe(
-      `Hi Nykaa, we saw your Toxic placement on 12 Dec and would love to amplify it further. ${REST}`,
+    expect(renderIntroduction(T, { name: 'Nykaa', opening: plainOpening('your Toxic placement on 12 Dec') })).toBe(
+      `Hi Nykaa, ${PLAIN} ${REST}`,
     )
   })
   it('reads naturally when we know neither', () => {
@@ -42,8 +45,13 @@ describe('the grammar', () => {
   })
   it('states the size of the network once, after the first sentence, and keeps the rest', () => {
     expect(REST.split(NETWORK_LINE)).toHaveLength(2)
-    expect(REST.replace(`${NETWORK_LINE} `, '')).toBe(SINGLE_TEMPLATE_MIDDLE.slice('Hi,'.length))
-    expect(personalise('Hi,one line with no full stop')).toContain(`${NETWORK_LINE} one line`)
+    expect(REST.replace(`${NETWORK_LINE} `, '').replace('Digital Sukoon, ', '')).toBe(SINGLE_TEMPLATE_MIDDLE.slice('Hi,'.length))
+  })
+  it('names the agency exactly once, whatever the message opens with', () => {
+    expect(REST).toMatch(/^We’re Digital Sukoon, an Entertainment/)
+    for (const m of ['Hi,one line with no full stop', 'Hi,Our pages reach many. Call us.', "Hi, We're a network. Call us.", 'Hi,Digital Sukoon here. Call us.']) {
+      expect(personalise(m)!.split('Digital Sukoon'), m).toHaveLength(2)
+    }
   })
   it('keeps a $ in a name', () => {
     expect(renderIntroduction('Hi {{name}}, x', { name: 'A$&B' })).toBe('Hi A$&B, x')
@@ -108,6 +116,30 @@ describe('the real planner', () => {
     expect(d.renderedBody.toLowerCase()).not.toContain('rival')
     expect(d.campaignId).toBe('c_P1')
     expect(isStandardMessageBody(d.renderedBody, await getSettings())).toBe(true)
+  })
+
+  it('with a model, the opening is written from the post; an invented one falls back to the plain line', async () => {
+    const say = (opening: string) =>
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ opening }) } }] })))
+    const good = 'we saw the new Love Lottery Film from your team and would love to take it to a wider audience.'
+    vi.stubEnv('DEEPSEEK_API_KEY', 'k')
+    try {
+      await setSetting(prisma, introTemplateKey('bollywood'), T)
+      say(good)
+      await runOutreach()
+      const d = await draft()
+      expect(d.renderedBody).toBe(`Hi Love Lottery, ${good} ${REST}`)
+      expect(d.campaignId).toBe('c_P1')
+      expect(isStandardMessageBody(d.renderedBody, await getSettings())).toBe(true)
+
+      await prisma.outreachAttempt.deleteMany()
+      say(good.replace('your team', 'Salman Khan'))
+      await runOutreach()
+      expect((await draft()).renderedBody).toContain('we saw your Love Lottery Film placement on')
+    } finally {
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('a campaign that is not theirs is left out, never guessed', async () => {

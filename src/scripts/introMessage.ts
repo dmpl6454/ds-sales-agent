@@ -1,10 +1,11 @@
 /**
  * `pnpm ig:intro-message` — preview personalised FIRST messages against real recipients.
  * Changes nothing unless --run or --off is given, and never sends anything.
+ * The examples ask the model to read their posts (a few calls, well under a cent).
  *
  *   --fleet marketing    that fleet instead of bollywood
  *   --page <handle>      wording for one of our pages only (others keep the fleet's)
- *   --text "Hi {{name}},[[ we saw {{campaign}}.]] We're …"
+ *   --text "Hi {{name}},{{opening}} We're …"
  *                        your own wording; without it, the fleet's current message with a
  *                        personal opening and the size of our network
  *   --run                switch this wording on for new drafts
@@ -81,7 +82,7 @@ async function main(): Promise<void> {
     orderBy: [{ target: { createdAt: 'desc' } }, { sender: { handle: 'asc' } }],
   })
   const seen = new Set<string>()
-  const rendered: { to: string; from: string; body: string; named: boolean }[] = []
+  const rendered: { to: string; from: string; body: string; named: boolean; campaignId: string | null; args: Parameters<typeof composeIntroduction>[0] }[] = []
   for (const p of pairs) {
     if (rendered.length >= SAMPLE) break
     if (seen.has(p.targetId)) continue
@@ -91,23 +92,36 @@ async function main(): Promise<void> {
     )
     if (!fleets.includes(slug)) continue
     seen.add(p.targetId)
-    const r = await composeIntroduction({
+    const args = {
       template: text,
       target: p.target,
       targetId: p.targetId,
       pairId: p.id,
       pageName: p.sender.personaBrand,
       now: new Date(),
-    })
-    rendered.push({ to: p.target.handle, from: p.sender.handle, body: r.body, named: r.campaignId !== null })
+    }
+    const r = await composeIntroduction({ ...args, readPost: false })
+    rendered.push({ to: p.target.handle, from: p.sender.handle, body: r.body, named: r.campaignId !== null, campaignId: r.campaignId, args })
   }
 
   const named = rendered.filter((r) => r.named)
   const plain = rendered.filter((r) => !r.named)
   console.log(`EXAMPLES (nothing is sent)\n`)
-  for (const r of [...named.slice(0, EXAMPLES - 2), ...plain.slice(0, 2)]) {
-    console.log(`@${r.from} → @${r.to}${r.named ? '' : '   (no recent campaign of theirs to name)'}\n${r.body}\n`)
-  }
+  if (!process.env.DEEPSEEK_API_KEY) console.log('No DEEPSEEK_API_KEY on this machine, so posts are not read: every example shows the plain opening.\n')
+  const examples = await Promise.all(
+    [...named.slice(0, EXAMPLES), ...plain.slice(0, 1)].map(async (r) => {
+      if (!r.named) return { ...r, source: '   (no recent campaign of theirs to name)', post: '' }
+      const post = await prisma.detectedCampaign.findUnique({ where: { id: r.campaignId! }, select: { caption: true, permalink: true } })
+      const { body } = await composeIntroduction(r.args)
+      return {
+        ...r,
+        body,
+        source: body === r.body ? '   (plain opening)' : '   (written from the post)',
+        post: `THE POST: ${post?.permalink ?? ''}\n"${(post?.caption ?? '').replace(/\s+/g, ' ').slice(0, 220)}"\n`,
+      }
+    }),
+  )
+  for (const e of examples) console.log(`@${e.from} → @${e.to}${e.source}\n${e.post}MESSAGE: ${e.body}\n`)
   console.log(`Of the ${rendered.length} newest companies a page has not written to, ${named.length} would hear their own campaign named.`)
 
   if (!process.argv.includes('--run')) {

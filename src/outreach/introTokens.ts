@@ -3,10 +3,13 @@ import { MIN_NEEDLE_CHARS, distinctiveSlice } from './matching'
 /**
  * PERSONALISED INTRODUCTIONS (Sudhanshu, 22 Dec: "more reply and conversion").
  *
- * The standard message may now carry three tokens, and nothing else:
+ * The standard message may now carry four tokens, and nothing else:
  *
  *   {{name}}      the recipient's brand name — `usableBrandName`, so a raw handle is never
  *                 spoken. Empty when we do not have a real name.
+ *   {{opening}}   one sentence written from the post itself, checked against it
+ *                 (`postOpening.ts`); the plain line "we saw {{campaign}} and …" when there is
+ *                 none that passes, and empty when there is no campaign.
  *   {{campaign}}  "your Toxic placement on 12 Dec" — the SAME truthful reference a follow-up
  *                 uses (`pickFollowUpHook` + `followUpPostReference`): the newest unclaimed
  *                 paid post whose subject belongs to this recipient. Empty when there is none.
@@ -46,7 +49,7 @@ export function introTemplateFor(
   return templates.get(introTemplateKey(slug, page)) ?? templates.get(introTemplateKey(slug)) ?? null
 }
 
-export const INTRO_TOKENS = ['name', 'campaign', 'page'] as const
+export const INTRO_TOKENS = ['name', 'opening', 'campaign', 'page'] as const
 export type IntroToken = (typeof INTRO_TOKENS)[number]
 export type IntroValues = Partial<Record<IntroToken, string | null>>
 
@@ -62,12 +65,12 @@ export function introTemplateProblem(body: string): string | null {
   const known = new Set<string>(INTRO_TOKENS)
   for (const m of body.matchAll(TOKEN_RE)) {
     if (!known.has(m[1]!)) {
-      return `{{${m[1]}}} is not something we can fill in. Only {{name}}, {{campaign}} and {{page}} are allowed.`
+      return `{{${m[1]}}} is not something we can fill in. Only {{name}}, {{opening}}, {{campaign}} and {{page}} are allowed.`
     }
   }
   const withoutTokens = body.replace(TOKEN_RE, '')
   if (/\{|\}/.test(withoutTokens)) {
-    return 'A stray brace — write tokens exactly as {{name}}, {{campaign}} or {{page}}.'
+    return 'A stray brace — write tokens exactly as {{name}}, {{opening}}, {{campaign}} or {{page}}.'
   }
   const withoutSegments = withoutTokens.replace(SEGMENT_RE, (_m, inner: string) => {
     if (/\[\[|\]\]/.test(inner)) return '[[' // nested — flagged below
@@ -124,24 +127,37 @@ export function checkIntroTemplate(template: string): string | null {
   return null
 }
 
+/** Said when no written opening passes. True of any post `pickFollowUpHook` returns. */
+export function plainOpening(campaign: string): string {
+  return `we saw ${campaign} and would love to amplify it further.`
+}
+
+export const AGENCY = 'Digital Sukoon'
+
 /** The network's size, in Sudhanshu's words (22 Dec). A claim about us: change it only when he does. */
 export const NETWORK_LINE =
   'We have more than 100 pages and accounts with a total audience of over 400 million across Facebook, Instagram, YouTube and Snapchat.'
 
 /**
- * The fleet's CURRENT message with a personal opening and the network's size after its first
- * sentence — the rest of their wording kept. Null when it does not open with "Hi,".
+ * The fleet's CURRENT message with a personal opening, our name, and the network's size after
+ * its first sentence — the rest of their wording kept. Null when it does not open with "Hi,".
  */
 export function personalise(current: string): string | null {
   const text = current.trim()
   const m = /^hi\s*,\s*/i.exec(text)
   if (!m) return null
-  const rest = text.slice(m[0].length)
+  let rest = text.slice(m[0].length)
+  let size = NETWORK_LINE
+  if (!rest.includes(AGENCY)) {
+    const named = rest.replace(/^(We[’']re|We are) (an?)\b/, `$1 ${AGENCY}, $2`)
+    if (named !== rest) rest = named
+    else size = NETWORK_LINE.replace(/^We/, `We are ${AGENCY}, and we`)
+  }
   const first = /^[\s\S]*?[.!](?=\s)/.exec(rest)?.[0] ?? ''
-  const withSize = rest.includes(NETWORK_LINE)
+  const full = rest.includes(NETWORK_LINE)
     ? rest
-    : [first, NETWORK_LINE, rest.slice(first.length).trim()].filter((x) => x !== '').join(' ')
-  return `Hi {{name}},[[ we saw {{campaign}} and would love to amplify it further.]] ${withSize}`
+    : [first, size, rest.slice(first.length).trim()].filter((x) => x !== '').join(' ')
+  return `Hi {{name}}, {{opening}} ${full}`
 }
 
 /**

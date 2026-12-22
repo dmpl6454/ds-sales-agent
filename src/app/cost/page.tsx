@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic'
 const SPEND_SERIES: Series[] = [
   { key: 'classify', label: 'Judging whether a post is paid', color: 'var(--ac)' },
   { key: 'resolve', label: 'Deciding if a handle is a company', color: 'var(--idle)' },
-  { key: 'generate', label: 'Writing copy (switched off)', color: 'var(--ln-2)' },
+  { key: 'generate', label: 'Writing message openings', color: 'var(--ln-2)' },
 ]
 
 export default async function CostPage() {
@@ -225,7 +225,7 @@ function purposeLabel(purpose: string): string {
     case 'classify':
       return 'Judge — paid vs ordinary'
     case 'generate':
-      return 'Generate — message body'
+      return 'Generate — message opening'
     case 'resolve':
       return 'Resolve — brand from caption'
     default:
@@ -246,7 +246,7 @@ function purposeNote(purpose: string): string {
     case 'classify':
       return 'Every post from a watched channel is judged once, then cached.'
     case 'generate':
-      return 'Exists in code but switched off — every send today uses the hand-written template.'
+      return 'One opening sentence per first message, written from the paid post. The rest is fixed wording.'
     case 'resolve':
       return 'Only runs when the caption disclosure needs a brand name pulled out.'
     default:
