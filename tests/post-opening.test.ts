@@ -52,6 +52,9 @@ describe('writeOpening', () => {
   it('returns a checked sentence', async () => {
     vi.stubGlobal('fetch', reply(JSON.stringify({ opening: GOOD })))
     expect(await writeOpening(INPUT)).toBe(GOOD)
+    /* It continues "Hi Name, ", so a capital W is lowered. */
+    vi.stubGlobal('fetch', reply(JSON.stringify({ opening: GOOD.replace('we loved', 'We loved') })))
+    expect(await writeOpening(INPUT)).toBe(GOOD)
   })
   it('returns null for a refused sentence, an empty one, and broken JSON', async () => {
     for (const c of [JSON.stringify({ opening: GOOD.replace('Yash', 'Salman') }), '{"opening":""}', 'nope']) {

@@ -34,7 +34,13 @@ Understand what the post is promoting, then write ONE sentence that:
 - names the subject exactly as given
 - mentions one concrete thing the post actually says about it: what is being launched, who features in it, or the occasion
 - ends by saying we would love to take it to a wider audience, in your own simple words
-- is 15 to 32 words, plain warm Indian business English, ending in one full stop
+- is 12 to 24 words, the way a person would say it aloud, ending in one full stop
+
+Write about the campaign itself, never about "the post". Pick the single most interesting detail; do not summarise the caption or say what its author did.
+Good: "we loved the trailer of Border with Sunny in uniform, and would love to take it to a wider audience."
+Good: "we saw Tanishq's new bridal collection for the wedding season, and would love to help more people discover it."
+Bad: "we saw the post about Tanishq launching a collection, with the event attended in Mumbai, and we would love to take it to a wider audience."
+The examples show the style only. Never copy a name or detail from them.
 
 Never:
 - state anything that is not in the post, or guess how it performed
@@ -167,5 +173,6 @@ export async function writeOpening(input: OpeningInput, now = Date.now()): Promi
     log.info('opening refused — using the plain line', { handle: input.handle, problem, opening })
     return null
   }
-  return opening
+  /* It follows "Hi Name, " on the same line. */
+  return opening.replace(/^We /, 'we ')
 }
