@@ -76,7 +76,8 @@
     "ig:reaudit": "tsx src/scripts/reaudit.ts",
     "ig:reverify-identity": "tsx src/scripts/reverify-identity.ts",
     "ig:discard-retired-drafts": "tsx src/scripts/discard-retired-drafts.ts",
-    "ig:whatsapp-test": "tsx src/scripts/whatsappTest.ts"
+    "ig:whatsapp-test": "tsx src/scripts/whatsappTest.ts",
+    "ig:email-test": "tsx src/scripts/emailTest.ts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.9.1",

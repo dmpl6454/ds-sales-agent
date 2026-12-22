@@ -4,7 +4,7 @@ import cron, { type ScheduledTask } from 'node-cron'
 import { prisma } from '@/lib/db'
 import { env } from '@/lib/env'
 import { log, describeError } from '@/lib/logger'
-import { whatsappConfigured, replyAlertPass, ALERT_INTERVAL_MINUTES } from '@/notify/replyAlerts'
+import { alertsConfigured, whatsappConfigured, emailConfigured, replyAlertPass, ALERT_INTERVAL_MINUTES } from '@/notify/replyAlerts'
 import { istDateKey, istStamp, istDayStart, slotToCron, TIMEZONE } from '@/lib/time'
 import { runSlot, withSlotLock } from './runSlot'
 import { HEARTBEAT_KEY, HEARTBEAT_STALE_MS, machineId, parseSchedulerHeartbeat, readSchedulerHeartbeat, type SchedulerHeartbeat } from './heartbeat'
@@ -602,16 +602,16 @@ export async function startScheduler(host: SchedulerHeartbeat['host']): Promise<
 
   /* WhatsApp alerts for Instagram replies (10 Dec 2026). Scheduled only where configured —
      the server — so a Mac without the keys never asks. */
-  if (whatsappConfigured()) {
+  if (alertsConfigured()) {
     const alertTask = cron.schedule(
       `*/${ALERT_INTERVAL_MINUTES} * * * *`,
       () => {
-        void replyAlertPass().catch((err) => log.error('WhatsApp reply alert pass failed', { error: describeError(err) }))
+        void replyAlertPass().catch((err) => log.error('reply alert pass failed', { error: describeError(err) }))
       },
       { timezone: TIMEZONE, name: 'reply-alerts', noOverlap: true },
     )
     tasks.push(alertTask)
-    log.step('scheduled', { whatsappReplyAlerts: `every ${ALERT_INTERVAL_MINUTES} minutes` })
+    log.step('scheduled', { replyAlerts: `every ${ALERT_INTERVAL_MINUTES} minutes`, whatsapp: whatsappConfigured(), email: emailConfigured() })
   }
 
   log.info(

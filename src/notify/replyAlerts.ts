@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { env } from '@/lib/env'
 import { log, describeError } from '@/lib/logger'
+import { sendMail } from '@/notify/smtp'
 
 /**
  * WHATSAPP ALERTS FOR INSTAGRAM REPLIES (10 Dec 2026, Sudhanshu: "get messages on whatsapp
@@ -24,6 +25,10 @@ import { log, describeError } from '@/lib/logger'
  * "now": switching alerts on must not flood a phone with every reply ever recorded.
  *
  * DORMANT unless WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ALERT_TO are all set.
+ *
+ * EMAIL TOO (22 Dec 2026): the same alert goes by email when SMTP_* and EMAIL_ALERT_TO are set
+ * (src/notify/smtp.ts). Either channel alone is enough to run the pass; an alert counts as sent
+ * when at least one channel accepted it, and a channel that refused is logged by name.
  */
 
 export const REPLY_ALERT_CURSOR_KEY = 'replyAlertCursor'
@@ -38,6 +43,52 @@ let lastFailureAt = 0
 
 export function whatsappConfigured(): boolean {
   return env.WHATSAPP_TOKEN !== null && env.WHATSAPP_PHONE_NUMBER_ID !== null && env.WHATSAPP_ALERT_TO.length > 0
+}
+
+export function emailConfigured(): boolean {
+  return env.SMTP_HOST !== null && env.SMTP_USER !== null && env.SMTP_PASS !== null && env.EMAIL_ALERT_TO.length > 0
+}
+
+/** Any alert channel at all — what decides whether the pass is scheduled. */
+export function alertsConfigured(): boolean {
+  return whatsappConfigured() || emailConfigured()
+}
+
+/** The email's subject and body. PURE. */
+export function alertEmail(r: ReplyForAlert, at: Date | null = null): { subject: string; text: string } {
+  const [who, page, said, link] = alertParams(r)
+  const when = at
+    ? `${at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} IST`
+    : null
+  const text = [
+    `New reply on Instagram.`,
+    '',
+    `From:    ${who}`,
+    `To page: ${page}`,
+    when ? `When:    ${when}` : null,
+    '',
+    'They wrote:',
+    r.replyText && r.replyText.trim() !== '' ? r.replyText.trim() : said,
+    '',
+    `Open the conversation: ${link}`,
+    `Reply from Instagram, signed in as ${page}.`,
+  ]
+    .filter((l): l is string => l !== null)
+    .join('\n')
+  return { subject: `Instagram reply: ${who} → ${page}`, text }
+}
+
+async function sendEmailAlert(r: ReplyForAlert, at: Date | null): Promise<{ ok: true } | { ok: false; detail: string }> {
+  const { subject, text } = alertEmail(r, at)
+  try {
+    await sendMail(
+      { host: env.SMTP_HOST!, port: env.SMTP_PORT, user: env.SMTP_USER!, pass: env.SMTP_PASS!, from: env.EMAIL_ALERT_FROM ?? env.SMTP_USER! },
+      { to: env.EMAIL_ALERT_TO, subject, text },
+    )
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, detail: describeError(err) }
+  }
 }
 
 /**
@@ -100,8 +151,8 @@ async function sendTemplate(to: string, params: string[]): Promise<{ ok: true } 
   }
 }
 
-/** Send one alert to every recipient. Accepted when at least one recipient accepted it. */
-export async function sendReplyAlert(r: ReplyForAlert): Promise<{ ok: true } | { ok: false; detail: string }> {
+/** Send WhatsApp to every number. Accepted when at least one number accepted it. */
+export async function sendWhatsAppAlert(r: ReplyForAlert): Promise<{ ok: true } | { ok: false; detail: string }> {
   const params = alertParams(r)
   let anyOk = false
   let lastErr = ''
@@ -113,6 +164,23 @@ export async function sendReplyAlert(r: ReplyForAlert): Promise<{ ok: true } | {
   return anyOk ? { ok: true } : { ok: false, detail: lastErr }
 }
 
+/**
+ * Send one alert on every configured channel. Accepted when at least one channel accepted it —
+ * a channel that refused is logged by name rather than holding the other one back.
+ */
+export async function sendReplyAlert(r: ReplyForAlert, at: Date | null = null): Promise<{ ok: true } | { ok: false; detail: string }> {
+  const results: { channel: string; res: { ok: true } | { ok: false; detail: string } }[] = []
+  if (whatsappConfigured()) results.push({ channel: 'whatsapp', res: await sendWhatsAppAlert(r) })
+  if (emailConfigured()) results.push({ channel: 'email', res: await sendEmailAlert(r, at) })
+  const failed = results.filter((x) => !x.res.ok)
+  const detail = failed.map((x) => `${x.channel}: ${(x.res as { detail: string }).detail}`).join('; ')
+  if (results.length > failed.length) {
+    if (failed.length > 0) log.warn('reply alert sent on one channel, refused on another', { target: r.targetHandle, detail })
+    return { ok: true }
+  }
+  return { ok: false, detail: detail || 'no alert channel configured' }
+}
+
 export interface ReplyAlertPassResult {
   ran: boolean
   sent: number
@@ -120,13 +188,13 @@ export interface ReplyAlertPassResult {
 }
 
 export async function replyAlertPass(now = new Date()): Promise<ReplyAlertPassResult> {
-  if (!whatsappConfigured()) return { ran: false, sent: 0, reason: 'not configured' }
+  if (!alertsConfigured()) return { ran: false, sent: 0, reason: 'not configured' }
   if (Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) return { ran: false, sent: 0, reason: 'backing off after a refusal' }
 
   const row = await prisma.setting.findUnique({ where: { key: REPLY_ALERT_CURSOR_KEY } })
   if (!row) {
     await prisma.setting.create({ data: { key: REPLY_ALERT_CURSOR_KEY, value: JSON.stringify({ at: now.toISOString() }) } })
-    log.info('WhatsApp reply alerts are on — alerting on replies recorded from now', { recipients: env.WHATSAPP_ALERT_TO.length })
+    log.info('reply alerts are on — alerting on replies recorded from now', { whatsapp: env.WHATSAPP_ALERT_TO.length, email: env.EMAIL_ALERT_TO.length })
     return { ran: true, sent: 0, reason: 'started' }
   }
   let cursor: Date
@@ -176,15 +244,15 @@ export async function replyAlertPass(now = new Date()): Promise<ReplyAlertPassRe
         senderHandle: r.pair.sender.handle,
         replyText: r.replyText,
         threadUrl: r.threadUrl,
-      })
+      }, r.repliedAt)
       if (!res.ok) {
         lastFailureAt = Date.now()
-        log.error('WhatsApp reply alert refused — will retry later', { target: r.pair.target.handle, detail: res.detail })
+        log.error('reply alert refused — will retry later', { target: r.pair.target.handle, detail: res.detail })
         return { ran: true, sent, reason: res.detail }
       }
       seen.add(key)
       sent += 1
-      log.info('WhatsApp reply alert sent', { sender: r.pair.sender.handle, target: r.pair.target.handle })
+      log.info('reply alert sent', { sender: r.pair.sender.handle, target: r.pair.target.handle })
     }
     await prisma.setting.update({
       where: { key: REPLY_ALERT_CURSOR_KEY },

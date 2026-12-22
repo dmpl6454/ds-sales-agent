@@ -193,6 +193,29 @@ const schema = z.object({
   /** The approved message template's name and language (WhatsApp Manager → Message templates). */
   WHATSAPP_TEMPLATE: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : 'reply_alert')),
   WHATSAPP_TEMPLATE_LANG: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : 'en')),
+  /**
+   * EMAIL REPLY ALERTS (22 Dec 2026, Sudhanshu): the same alert as WhatsApp, by email, sent
+   * through an ordinary mailbox over SMTP (src/notify/smtp.ts). DORMANT unless host, user,
+   * password and at least one recipient are set. SMTP_PASS is a secret (for Gmail / Google
+   * Workspace an App Password, never the account password). SERVER ONLY.
+   */
+  SMTP_HOST: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
+  /** 465 = TLS from the start (Gmail, Zoho); 587 = STARTTLS. */
+  SMTP_PORT: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() !== '' ? Number(v.trim()) : 465))
+    .pipe(z.number().int().min(1).max(65535)),
+  SMTP_USER: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
+  SMTP_PASS: z.string().optional().transform((v) => (v && v.trim() !== '' ? v : null)),
+  /** The From address; defaults to SMTP_USER. */
+  EMAIL_ALERT_FROM: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
+  /** Who receives reply alerts by email, comma-separated. */
+  EMAIL_ALERT_TO: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? '').split(',').map((x) => x.trim()).filter((x) => x !== ''))
+    .pipe(z.array(z.string().regex(/^[^\s<>@,;"]+@[^\s<>@,;"]+\.[^\s<>@,;"]+$/, 'EMAIL_ALERT_TO must be email addresses, comma-separated'))),
   /** Graph API version. Documented default only — never measured from here. */
   META_GRAPH_VERSION: z
     .string()

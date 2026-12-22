@@ -63,3 +63,19 @@ pnpm ig:whatsapp-test
 
 The test sends one sample alert. The first real pass starts from "now" — earlier replies are not
 re-sent. Turn alerts off by removing the three lines and restarting the worker.
+
+
+## Email alerts too (22 Dec 2026)
+
+The same alert can go by email, through an ordinary mailbox over SMTP. Set on the server's `.env`:
+
+```
+SMTP_HOST="smtp.gmail.com"
+SMTP_PORT=465
+SMTP_USER="the-sending-mailbox@digitalsukoon.com"
+SMTP_PASS="<an App Password for that mailbox — never the real password>"
+EMAIL_ALERT_TO="kapil@digitalsukoon.com"
+```
+
+Then `pm2 restart ds-sales-worker` and test with `pnpm ig:email-test`. Either channel alone is
+enough; an alert counts as sent when at least one channel accepted it.

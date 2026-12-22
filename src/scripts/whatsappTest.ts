@@ -4,7 +4,7 @@
  * Touches no data and moves no cursor. Run it on the server.
  */
 import { env } from '@/lib/env'
-import { sendReplyAlert, whatsappConfigured } from '@/notify/replyAlerts'
+import { sendWhatsAppAlert, whatsappConfigured } from '@/notify/replyAlerts'
 
 async function main(): Promise<void> {
   if (!whatsappConfigured()) {
@@ -12,7 +12,7 @@ async function main(): Promise<void> {
     process.exit(1)
   }
   console.log(`sending a test alert with template "${env.WHATSAPP_TEMPLATE}" (${env.WHATSAPP_TEMPLATE_LANG}) to ${env.WHATSAPP_ALERT_TO.length} number(s)…`)
-  const res = await sendReplyAlert({
+  const res = await sendWhatsAppAlert({
     targetHandle: 'example_brand',
     targetName: 'Example Brand (TEST)',
     senderHandle: 'bollywoodchronicle',
