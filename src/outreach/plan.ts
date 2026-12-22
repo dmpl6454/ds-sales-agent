@@ -18,6 +18,7 @@ import {
   followUpForSettings,
   followUpPostReference,
   followUpSubject,
+  isFollowUp,
   renderFollowUp,
   type FollowUpTemplate,
 } from './followUpTemplate'
@@ -29,6 +30,7 @@ import { readNewBrandTouchCounts } from './brandTouchCounts'
 import { discardIntroductionsToRecipientsWhoKnowUs } from './staleIntroductions'
 import { releaseDraftsNoOnlineMacHolds } from './unheldRelease'
 import { discardWaitingDraftsToRetiredRecipients } from './retiredRecipientDrafts'
+import { CHECKS_PER_PASS, checkRecipient, discardDraftsToUnassociated, type CheckBudget } from './recipientCheck'
 /**
  * The ONLY sender this file imports, since Phase 5. `browserSender` was here too and is
  * deliberately not any more: the planner prepares and `dispatchTick` delivers, so a second
@@ -235,6 +237,25 @@ export async function runOutreach(): Promise<PlanSummary> {
     log.alarm('the sweep for drafts to retired recipients failed — the gate still refuses them', {
       error: describeError(err),
     })
+  }
+
+  /**
+   * ── AND THE DRAFTS TO SOMEONE WHO ONLY APPEARS ON THE POST (22 Dec) ─────
+   * No gate stop backs this one, so a draft discarded here is the only thing that stops it.
+   */
+  const checkBudget: CheckBudget | null = settings.recipientCheck ? { calls: CHECKS_PER_PASS } : null
+  if (checkBudget) {
+    try {
+      const swept = await discardDraftsToUnassociated({ budget: checkBudget, actor: 'planner' })
+      if (swept.discarded.length > 0 || swept.unchecked > 0) {
+        log.info('cross-checked the waiting drafts', {
+          discarded: swept.discarded.map((h) => `@${h}`).join(' ') || 'none',
+          notYetChecked: swept.unchecked,
+        })
+      }
+    } catch (err) {
+      log.alarm('cross-checking the waiting drafts failed', { error: describeError(err) })
+    }
   }
 
   /**
@@ -941,6 +962,31 @@ export async function runOutreach(): Promise<PlanSummary> {
     }
 
     /**
+     * ARE THEY PART OF WHAT THE POST PROMOTES? Asked last of the questions about WHO, of the
+     * elected page only, so it is one question per recipient — see recipientCheck.ts.
+     */
+    let about: ReadonlySet<string> | undefined
+    if (checkBudget) {
+      const followUp = isFollowUp({ touchesSoFar: touches, targetHasEverReplied: everRepliedTargetIds.has(pair.targetId) })
+      const check = await checkRecipient(pair.target, checkBudget, followUp ? describableCampaigns.map((c) => c.id) : undefined)
+      if (check.state !== 'ok') {
+        outcomes.push({
+          pairKey,
+          eligible: false,
+          skipReason: check.state === 'held' ? 'not-part-of-the-promotion' : 'recipient-not-checked-yet',
+          skipDetail: check.detail,
+        })
+        continue
+      }
+      /* A person's allowance says WHO may be written to, not what is true of a post. */
+      if (followUp && check.about.size === 0) {
+        outcomes.push({ pairKey, eligible: false, skipReason: 'not-part-of-the-promotion', skipDetail: 'no paid post they are part of to write about' })
+        continue
+      }
+      about = check.about
+    }
+
+    /**
      * ── THE PERSONA GATE AND PERSONA VALIDATION ARE GONE (2026-08-18) ──────────
      *
      * The standard message is sent verbatim with no greeting and no signature (Tabish:
@@ -1061,6 +1107,7 @@ export async function runOutreach(): Promise<PlanSummary> {
            body the decision was made about. */
         fleetTemplate: fleetTemplateFor(pair),
         followUpTemplate: followUpTemplateFor(pair),
+        about,
       })
       outcomes.push({ pairKey, eligible: true, ...result })
 
@@ -1160,8 +1207,10 @@ async function createAndDispatch(args: {
   fleetTemplate: FleetTemplate
   /** ...and what it says on a SECOND message. See followUpTemplate.ts. */
   followUpTemplate: FollowUpTemplate
+  /** The posts this recipient is part of, when that was checked. See recipientCheck.ts. */
+  about?: ReadonlySet<string>
 }): Promise<Omit<PlanOutcome, 'pairKey' | 'eligible'>> {
-  const { pair, touchNumber, targetHasEverReplied, autopilotEnabled, fleetTemplate, followUpTemplate } = args
+  const { pair, touchNumber, targetHasEverReplied, autopilotEnabled, fleetTemplate, followUpTemplate, about } = args
 
   /**
    * WHAT to say — hook, variant pool, bespoke-or-follow-up — is decided in `compose.ts`,
@@ -1175,6 +1224,7 @@ async function createAndDispatch(args: {
     targetHasEverReplied,
     fleetTemplate,
     followUpTemplate,
+    about,
   })
 
   const attempt = await prisma.outreachAttempt.create({

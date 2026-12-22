@@ -1,7 +1,8 @@
 /**
  * `pnpm ig:intro-message` — preview personalised FIRST messages against real recipients.
  * Changes nothing unless --run or --off is given, and never sends anything.
- * The examples ask the model to read their posts (a few calls, well under a cent).
+ * Reads their posts with the model: the examples, and whether each recipient is part of what a
+ * post promotes (stored, so the planner does not ask again). A few cents at most.
  *
  *   --fleet marketing    that fleet instead of bollywood
  *   --page <handle>      wording for one of our pages only (others keep the fleet's)
@@ -19,6 +20,7 @@ import { readCategoryMemberships } from '@/outreach/categories'
 import { routeFleets, templateForSettings } from '@/outreach/fleetTemplate'
 import { checkIntroTemplate, introTemplateFor, introTemplateKey, personalise } from '@/outreach/introTokens'
 import { DELIVERED_STATUSES } from '@/lib/constants'
+import { checkRecipient } from '@/outreach/recipientCheck'
 
 const ACTOR = `cli:${process.env.OPERATOR_NAME ?? 'operator'}`
 const EXAMPLES = 6
@@ -84,8 +86,9 @@ async function main(): Promise<void> {
   const reasons = { 'no-recent-post': 0, 'not-clearly-theirs': 0, 'already-told': 0 }
   const seen = new Set<string>()
   const rendered: { to: string; from: string; body: string; named: boolean; appears: boolean; campaignId: string | null; args: Parameters<typeof composeIntroduction>[0] }[] = []
+  const wanted: typeof pairs = []
   for (const p of pairs) {
-    if (rendered.length >= SAMPLE) break
+    if (wanted.length >= SAMPLE) break
     if (seen.has(p.targetId)) continue
     const fleets = routeFleets(
       categoriesFor(memberships.bySenderHandle, p.sender.handle),
@@ -93,12 +96,31 @@ async function main(): Promise<void> {
     )
     if (!fleets.includes(slug)) continue
     seen.add(p.targetId)
+    wanted.push(p)
+  }
+  let held = 0
+  let unchecked = 0
+  const budget = { calls: Number.POSITIVE_INFINITY }
+  const about = new Map<string, ReadonlySet<string>>()
+  for (let i = 0; settings.recipientCheck && i < wanted.length; i += 8) {
+    await Promise.all(
+      wanted.slice(i, i + 8).map(async (p) => {
+        const c = await checkRecipient(p.target, budget)
+        if (c.state === 'ok') about.set(p.targetId, c.about)
+        else if (c.state === 'held') held += 1
+        else unchecked += 1
+      }),
+    )
+  }
+  for (const p of wanted) {
+    if (settings.recipientCheck && !about.has(p.targetId)) continue
     const args = {
       template: text,
       target: p.target,
       targetId: p.targetId,
       pageName: p.sender.personaBrand,
       now: new Date(),
+      about: about.get(p.targetId),
     }
     const r = await composeIntroduction({ ...args, readPost: false })
     if (r.why) reasons[r.why] += 1
@@ -126,7 +148,9 @@ async function main(): Promise<void> {
   )
   for (const e of examples) console.log(`@${e.from} → @${e.to}${e.source}\n${e.post}MESSAGE: ${e.body}\n`)
   console.log(
-    `Of the ${rendered.length} newest companies a page has not written to:\n` +
+    `Of the ${wanted.length} newest companies a page has not written to:\n` +
+      `  ${held} get NO message: not part of what the post promotes (list: pnpm ig:cross-check)\n` +
+      (unchecked > 0 ? `  ${unchecked} get no message yet: the check did not answer\n` : '') +
       `  ${theirs.length} would hear about their own campaign\n` +
       `  ${appearing.length} would hear "we saw you tagged in …" about a campaign they appear on\n` +
       `  ${reasons['no-recent-post']} have had no paid post in 14 days\n` +

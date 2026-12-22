@@ -64,6 +64,7 @@ export const SETTING_KEYS = {
   passTurnOnlyAfterRead: 'passTurnOnlyAfterRead',
   /** Does the GATE hold an already-written draft on the one-message-per-paid-post rule. */
   materialAllowanceAtSend: 'materialAllowanceAtSend',
+  recipientCheck: 'recipientCheck',
   officialMinFollowers: 'officialMinFollowers',
   celebrityMinFollowers: 'celebrityMinFollowers',
   /** May a sending Mac read Instagram's EMBED pages for the badge and a post's @mentions. OFF by default. */
@@ -422,6 +423,12 @@ export interface RuntimeSettings {
    */
   materialAllowanceAtSend: boolean
   /**
+   * ON (Sudhanshu, 22 Dec): the planner writes only to a recipient who is PART of what a paid post
+   * promotes, never one who merely appears on it. See outreach/recipientCheck.ts. Off under vitest,
+   * where no test may reach the model; its own tests switch it on with the Setting row.
+   */
+  recipientCheck: boolean
+  /**
    * ── MAY A SENDING MAC READ INSTAGRAM'S EMBED PAGES (26 Nov 2026) ─────────────────────────────
    *
    * OFF. With it off nothing asks an embed page and every path behaves exactly as before.
@@ -508,6 +515,7 @@ function defaults(): RuntimeSettings {
     passTurnOnlyAfterRead: true,
     // ON — Tabish's rule. OFF is Sudhanshu's 4 Dec decision, a Setting row. See the interface.
     materialAllowanceAtSend: true,
+    recipientCheck: process.env.VITEST === undefined,
     officialMinFollowers: 100_000,
     celebrityMinFollowers: 500_000,
     // OFF — see the interface comment. Switching it on is the operator's call.
@@ -699,6 +707,7 @@ async function readSettings(): Promise<RuntimeSettings> {
     passTurnWhenNothingNew: bool(SETTING_KEYS.passTurnWhenNothingNew, d.passTurnWhenNothingNew),
     passTurnOnlyAfterRead: bool(SETTING_KEYS.passTurnOnlyAfterRead, d.passTurnOnlyAfterRead),
     materialAllowanceAtSend: bool(SETTING_KEYS.materialAllowanceAtSend, d.materialAllowanceAtSend),
+    recipientCheck: bool(SETTING_KEYS.recipientCheck, d.recipientCheck),
     /**
      * Both fleet ceilings accept "unlimited", and for opposite reasons.
      *

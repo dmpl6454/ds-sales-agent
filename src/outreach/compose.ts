@@ -345,8 +345,10 @@ export async function pickFollowUpHook(args: {
   pairId: string
   now: Date
   watchChannels: readonly { handle: string; displayName: string | null }[]
+  /** Only these posts may be spoken of (`recipientCheck.ts`). Omitted: any. */
+  about?: ReadonlySet<string>
 }): Promise<{ id: string; postedAt: Date; subject: string } | null> {
-  const fresh = (await freshCampaignsFor(args)).sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())
+  const fresh = (await freshCampaignsFor(args)).filter((f) => args.about?.has(f.id) ?? true).sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())
   if (fresh.length === 0) return null
   const rows = await prisma.detectedCampaign.findMany({
     where: { id: { in: fresh.map((f) => f.id) } },
@@ -552,6 +554,8 @@ export async function pickIntroductionPost(args: {
   targetId: string
   now: Date
   watchChannels: readonly { handle: string; displayName: string | null }[]
+  /** Only these posts may be spoken of (`recipientCheck.ts`). Omitted: any. */
+  about?: ReadonlySet<string>
 }): Promise<IntroPost | NoIntroPost> {
   const floor = new Date(
     Math.max(args.now.getTime() - INTRO_POST_MAX_AGE_DAYS * 86_400_000, detectionCutoff().getTime()),
@@ -575,6 +579,7 @@ export async function pickIntroductionPost(args: {
   let told = false
   let appears: IntroPost | null = null
   for (const n of naming) {
+    if (args.about && !args.about.has(n.id)) continue
     const row = byId.get(n.id)
     if (!row) continue
     const brands = readStringArray(row.brands)
@@ -630,6 +635,8 @@ export async function composeIntroduction(args: {
   now: Date
   /** False skips the model and shows the plain opening — for counting, never for a draft. */
   readPost?: boolean
+  /** Only these posts may be spoken of (`recipientCheck.ts`). Omitted: any. */
+  about?: ReadonlySet<string>
 }): Promise<{ body: string; campaignId: string | null; why: NoIntroPost | null; appearance: Appearance | null }> {
   const stored = usableBrandName(args.target.displayName, args.target.handle)
   const name = stored === null ? null : greetableName(stored)
@@ -652,6 +659,7 @@ export async function composeIntroduction(args: {
       targetId: args.targetId,
       now: args.now,
       watchChannels,
+      about: args.about,
     })
     if (typeof picked === 'string') why = picked
     else post = picked
@@ -713,8 +721,10 @@ export async function composeForPair(args: {
    */
   followUpTemplate: FollowUpTemplate
   now?: Date
+  /** Only these posts may be spoken of (`recipientCheck.ts`). Omitted: any. */
+  about?: ReadonlySet<string>
 }): Promise<Composed> {
-  const { pair, senderHandle, touchNumber, targetHasEverReplied, fleetTemplate, followUpTemplate, now = new Date() } = args
+  const { pair, senderHandle, touchNumber, targetHasEverReplied, fleetTemplate, followUpTemplate, now = new Date(), about } = args
 
   /**
    * A SECOND MESSAGE, by either of the two facts that make one — see `isFollowUp`.
@@ -731,10 +741,11 @@ export async function composeForPair(args: {
      — the newest post whose subject this recipient would recognise, never merely the newest
      — so the plain pick is skipped for it rather than spent twice. The variants path and
      first touches are unchanged. */
-  const hook =
+  const picked =
     settings.singleTemplate && followUp
       ? null
       : await pickHook({ target: pair.target, targetId: pair.targetId, pairId: pair.id, now })
+  const hook = picked !== null && about !== undefined && !about.has(picked.id) ? null : picked
 
   /**
    * Least-recently-used variant, SCOPED TO THE POOL THIS TARGET BELONGS TO, and never one
@@ -884,6 +895,7 @@ export async function composeForPair(args: {
         pairId: pair.id,
         now,
         watchChannels,
+        about,
       })
       if (!named) throw new NoMaterialForFollowUpError(pair.target.handle)
       const body = renderFollowUp(
@@ -910,6 +922,7 @@ export async function composeForPair(args: {
         targetId: pair.targetId,
         pageName: pair.sender.personaBrand,
         now,
+        about,
       })
       return {
         body,
