@@ -4,6 +4,7 @@ import cron, { type ScheduledTask } from 'node-cron'
 import { prisma } from '@/lib/db'
 import { env } from '@/lib/env'
 import { log, describeError } from '@/lib/logger'
+import { dailyReportConfigured, dailyReportPass, DAILY_REPORT_CRON } from '@/notify/dailyReport'
 import { alertsConfigured, whatsappConfigured, emailConfigured, replyAlertPass, ALERT_INTERVAL_MINUTES } from '@/notify/replyAlerts'
 import { istDateKey, istStamp, istDayStart, slotToCron, TIMEZONE } from '@/lib/time'
 import { runSlot, withSlotLock } from './runSlot'
@@ -612,6 +613,19 @@ export async function startScheduler(host: SchedulerHeartbeat['host']): Promise<
     )
     tasks.push(alertTask)
     log.step('scheduled', { replyAlerts: `every ${ALERT_INTERVAL_MINUTES} minutes`, whatsapp: whatsappConfigured(), email: emailConfigured() })
+  }
+
+  /* The daily report (22 Dec 2026): 23:05 IST, after the sending window closes. */
+  if (dailyReportConfigured()) {
+    const reportTask = cron.schedule(
+      DAILY_REPORT_CRON,
+      () => {
+        void dailyReportPass().catch((err) => log.error('daily report pass failed', { error: describeError(err) }))
+      },
+      { timezone: TIMEZONE, name: 'daily-report', noOverlap: true },
+    )
+    tasks.push(reportTask)
+    log.step('scheduled', { dailyReport: '23:05 IST' })
   }
 
   log.info(

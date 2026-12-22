@@ -78,6 +78,10 @@ export function alertEmail(r: ReplyForAlert, at: Date | null = null): { subject:
   return { subject: `Instagram reply: ${who} → ${page}`, text }
 }
 
+export function smtpConfig() {
+  return { host: env.SMTP_HOST!, port: env.SMTP_PORT, user: env.SMTP_USER!, pass: env.SMTP_PASS!, from: env.EMAIL_ALERT_FROM ?? env.SMTP_USER! }
+}
+
 async function sendEmailAlert(r: ReplyForAlert, at: Date | null): Promise<{ ok: true } | { ok: false; detail: string }> {
   const { subject, text } = alertEmail(r, at)
   try {
@@ -119,7 +123,11 @@ export function alertParams(r: ReplyForAlert): [string, string, string, string] 
   return [templateParam(name, 120), templateParam(`@${r.senderHandle}`, 60), templateParam(said), templateParam(link, 300)]
 }
 
-async function sendTemplate(to: string, params: string[]): Promise<{ ok: true } | { ok: false; detail: string }> {
+export async function sendTemplate(
+  to: string,
+  params: string[],
+  template: string = env.WHATSAPP_TEMPLATE,
+): Promise<{ ok: true } | { ok: false; detail: string }> {
   /* An app with "Require app secret" on refuses a server call without this proof
      ("API calls from the server require an appsecret_proof argument" — measured 17 Dec). */
   const proof = env.WHATSAPP_APP_SECRET
@@ -135,7 +143,7 @@ async function sendTemplate(to: string, params: string[]): Promise<{ ok: true } 
         to,
         type: 'template',
         template: {
-          name: env.WHATSAPP_TEMPLATE,
+          name: template,
           language: { code: env.WHATSAPP_TEMPLATE_LANG },
           components: [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }],
         },

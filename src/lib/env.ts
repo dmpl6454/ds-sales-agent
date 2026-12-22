@@ -216,6 +216,12 @@ const schema = z.object({
     .optional()
     .transform((v) => (v ?? '').split(',').map((x) => x.trim()).filter((x) => x !== ''))
     .pipe(z.array(z.string().regex(/^[^\s<>@,;"]+@[^\s<>@,;"]+\.[^\s<>@,;"]+$/, 'EMAIL_ALERT_TO must be email addresses, comma-separated'))),
+  /**
+   * DAILY REPORT on WhatsApp (22 Dec 2026): the name of a SECOND approved template, with three
+   * values — the date, messages sent, replies found. Unset means the daily report goes by email
+   * only (it always goes by email when email alerts are configured). See docs/WHATSAPP.md.
+   */
+  WHATSAPP_REPORT_TEMPLATE: z.string().optional().transform((v) => (v && v.trim() !== '' ? v.trim() : null)),
   /** Graph API version. Documented default only — never measured from here. */
   META_GRAPH_VERSION: z
     .string()

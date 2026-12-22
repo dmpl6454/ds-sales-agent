@@ -79,3 +79,23 @@ EMAIL_ALERT_TO="kapil@digitalsukoon.com"
 
 Then `pm2 restart ds-sales-worker` and test with `pnpm ig:email-test`. Either channel alone is
 enough; an alert counts as sent when at least one channel accepted it.
+
+
+## Daily report (sent and replied)
+
+Every day at 23:05 IST the server worker sends a report: messages sent that day, replies found
+that day, both per page, who replied with a link, and how many drafts are waiting.
+
+- **Email**: goes to `EMAIL_ALERT_TO` automatically — nothing new to set up.
+- **WhatsApp**: needs a second template, because Meta only allows approved templates.
+  Create it in WhatsApp Manager (category Utility, language English, name e.g. `daily_report`):
+
+  ```
+  Daily report for {{1}}: {{2}} messages sent and {{3}} replies received. Details are in your email.
+  ```
+
+  Sample values: `22 Dec`, `47`, `3`. Once approved, add `WHATSAPP_REPORT_TEMPLATE="daily_report"`
+  to the server's `.env` and restart the worker.
+
+Check it any time: `pnpm ig:daily-report` (prints, sends nothing), `--send` to send it now,
+`--date 2026-12-21` for another day.
