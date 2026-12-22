@@ -35,6 +35,8 @@ export interface IgResponse {
    * where JSON was expected" is half of what a 200 refusal looks like.
    */
   contentType?: string | null
+  /** A response header by lower-case name. Optional for the same reason. */
+  header?(name: string): string | null
   text(): Promise<string>
   json(): Promise<unknown>
 }
@@ -104,6 +106,10 @@ function request(url: string, headers: Record<string, string>, timeoutMs: number
           status,
           ok: status >= 200 && status < 300,
           contentType: typeof ct === 'string' ? ct : null,
+          header: (name) => {
+            const v = res.headers[name]
+            return typeof v === 'string' ? v : null
+          },
           text: async () => body,
           json: async () => JSON.parse(body) as unknown,
         })

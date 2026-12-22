@@ -180,7 +180,8 @@ describe('every anonymous Instagram caller consults the gate (source grep)', () 
    * from the anonymous gate, never from igGet. A `fetch()` there would send undici's own headers to
    * graph.facebook.com and bypass the one transport tests can replace, so it stays under the scan.
    */
-  const BARE_FETCH_ALLOWED = new Set(['media.ts', 'decideBrand.ts', 'semantic.ts'])
+  // nameSearch.ts: DeepSeek only (23 Dec 2026); its Instagram questions go through graphFeed.ts.
+  const BARE_FETCH_ALLOWED = new Set(['media.ts', 'decideBrand.ts', 'semantic.ts', 'nameSearch.ts'])
   /**
    * A PERSON'S PROBE (15 Oct 2026, `pnpm ig:probe`). It IS an anonymous Instagram read, and it is
    * exempt from "every caller records" for the opposite reason to the rule: its whole contract is

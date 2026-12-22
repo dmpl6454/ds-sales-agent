@@ -461,6 +461,87 @@ function describe(err: unknown): string {
   return err instanceof Error ? err.message || err.name : String(err)
 }
 
+/** Pause the whole path when the answer is about this host rather than the account asked for. */
+function pauseFor(v: GraphErrorVerdict): Date | null {
+  if (v.kind !== 'graph-rate-limit' && v.scope !== 'all') return null
+  const until = new Date(clock() + (v.kind === 'graph-rate-limit' ? GRAPH_RATE_LIMIT_COOLDOWN_MS : GRAPH_STOPPED_RETRY_MS))
+  paused = { until: until.getTime(), kind: v.kind }
+  if (v.kind === 'graph-rate-limit') {
+    log.warn('the official API asked this host to slow down — pausing it', { code: v.code, until: until.toISOString() })
+  } else if (v.kind !== 'graph-token') {
+    log.alarm('the official API refused this host — it pauses until a person looks', { code: v.code, subcode: v.subcode, until: until.toISOString() })
+  } else if (!tokenAlarmed) {
+    tokenAlarmed = true
+    log.alarm('the official read token is invalid or expired — a person must mint a new one', { code: v.code, subcode: v.subcode })
+  }
+  return until
+}
+
+// ── One account's name (nameSearch.ts, 23 Dec 2026) ───────────────────────────────────
+
+export type OfficialAccount =
+  | { kind: 'found'; handle: string; name: string | null; followers: number | null; usagePct: number }
+  /** No Business/Creator account by that name — or a personal one, which this API never shows. */
+  | { kind: 'none'; usagePct: number }
+  /** No answer about the account: a timeout, a pause, a changed shape. Never "does not exist". */
+  | { kind: 'stop'; why: string }
+
+/** PURE. The highest share of Meta's allowance any usage header reports, 0 when none does. */
+export function graphUsagePct(headers: readonly (string | null)[]): number {
+  let max = 0
+  const walk = (v: unknown, key: string): void => {
+    if (typeof v === 'number' && ['call_count', 'total_time', 'total_cputime', 'total_cpu_time'].includes(key)) max = Math.max(max, v)
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k)
+  }
+  for (const h of headers) {
+    try {
+      if (h) walk(JSON.parse(h), '')
+    } catch {
+      /* not a usage header we can read */
+    }
+  }
+  return max
+}
+
+/**
+ * Does a professional account by this username exist, and what is it called? One request, no media.
+ * It never says whether the account is VERIFIED — Meta refuses that field (measured 25 Nov).
+ */
+export async function readOfficialAccount(handle: string): Promise<OfficialAccount> {
+  const cfg = graphConfig()
+  if (!cfg) return { kind: 'stop', why: 'the official read is not configured on this host' }
+  if (!graphCooldown().open) return { kind: 'stop', why: 'the official read is paused' }
+  if (!USERNAME.test(handle)) return { kind: 'none', usagePct: 0 }
+  const fields = encodeURIComponent(`business_discovery.username(${handle}){username,name,followers_count}`)
+  let res
+  try {
+    res = await igGet(`${GRAPH_HOST}/${cfg.version}/${cfg.igUserId}?fields=${fields}&access_token=${encodeURIComponent(cfg.token)}`, {
+      headers: { ...GRAPH_HEADERS },
+      timeoutMs: GRAPH_REQUEST_TIMEOUT_MS,
+    })
+  } catch (err) {
+    return { kind: 'stop', why: scrub(describe(err), cfg.token) ?? 'no answer' }
+  }
+  const usagePct = graphUsagePct(['x-app-usage', 'x-business-use-case-usage'].map((h) => res.header?.(h) ?? null))
+  let json: unknown
+  try {
+    json = JSON.parse(await res.text()) as unknown
+  } catch {
+    return { kind: 'stop', why: `HTTP ${res.status}, not JSON` }
+  }
+  const o = json && typeof json === 'object' ? (json as Record<string, unknown>) : {}
+  if (!res.ok || 'error' in o) {
+    const v = classifyGraphError(res.status, json)
+    pauseFor(v)
+    return v.kind === 'graph-not-professional' ? { kind: 'none', usagePct } : { kind: 'stop', why: scrub(v.message, cfg.token) ?? `HTTP ${res.status}` }
+  }
+  const bd = o.business_discovery as Record<string, unknown> | undefined
+  if (!bd || typeof bd.username !== 'string' || bd.username.toLowerCase() !== handle.toLowerCase()) {
+    return { kind: 'stop', why: 'the answer does not describe the account asked for' }
+  }
+  return { kind: 'found', handle: handle.toLowerCase(), name: str(bd.name), followers: count(bd.followers_count), usagePct }
+}
+
 // ── The read ──────────────────────────────────────────────────────────────────────────
 
 /** A per-pass call budget, shared across channels by the pipeline. `dropped` counts channels the cap cost. */
@@ -597,23 +678,7 @@ export async function fetchFeedViaGraph(
     if (!res.ok || isErrorEnvelope) {
       const v = classifyGraphError(res.status, json)
       const message = scrub(v.message, cfg.token) ?? `HTTP ${res.status}`
-      let until: Date | null = null
-      if (v.kind === 'graph-rate-limit') {
-        until = new Date(clock() + GRAPH_RATE_LIMIT_COOLDOWN_MS)
-        paused = { until: until.getTime(), kind: v.kind }
-        log.warn('the official API asked this host to slow down — pausing it', { code: v.code, until: until.toISOString() })
-      } else if (v.scope === 'all') {
-        until = new Date(clock() + GRAPH_STOPPED_RETRY_MS)
-        paused = { until: until.getTime(), kind: v.kind }
-        if (v.kind === 'graph-token') {
-          if (!tokenAlarmed) {
-            tokenAlarmed = true
-            log.alarm('the official read token is invalid or expired — a person must mint a new one', { code: v.code, subcode: v.subcode })
-          }
-        } else {
-          log.alarm('the official API refused this host — it pauses until a person looks', { code: v.code, subcode: v.subcode, until: until.toISOString() })
-        }
-      }
+      const until = pauseFor(v)
       // An error envelope is Meta's sentence; anything else (a proxy's HTML 502) is kept as its own head.
       const head = isErrorEnvelope ? message : (scrub(body, cfg.token, 240) ?? message)
       say({ kind: v.kind, status: res.status, contentType, head, items: null, until: until?.toISOString() ?? null })

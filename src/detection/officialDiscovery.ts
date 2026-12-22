@@ -37,9 +37,18 @@ import { brandCandidatesFor, excludedHandles } from './brandCandidates'
 import { createFailureMemory } from './lookupCooldown'
 import { isOwnMark } from './ownMarks'
 import { createBrandTarget } from '@/outreach/brandTarget'
+import { foundAccounts } from './nameSearch'
 
 /** 6s apart, like every other use of this endpoint: politeness against an undocumented API. */
 const LOOKUP_SPACING_MS = 6_000
+
+/**
+ * Guesses a pass while the server's name search is running (23 Dec 2026). A guess is a request spent
+ * asking whether an account EXISTS, and most do not; the server answers that through Meta's official
+ * read. Every look-up on the Mac shares one hourly ceiling, so guessing was starving the reads that
+ * recover @mentions and the badge checks of accounts a post actually named.
+ */
+const GUESSES_BESIDE_NAME_SEARCH = 4
 
 const OCR_STOPWORDS = new Set([
   'THE', 'AND', 'FOR', 'NEW', 'FIRST', 'INSIDE', 'VIEW', 'LIVE', 'NOW', 'OUT', 'JAN', 'FEB',
@@ -341,6 +350,58 @@ export async function discoverOfficialPages(
      dead handles consuming a 5-lookup budget every pass. That was this pass's actual state,
      measured as `names=304 looked=5 created=0 needsHuman=1` repeating byte-identically
      across six consecutive passes. */
+  /* FIRST, the accounts the server already found by name: they exist and carry the name, so the badge
+     is the only question left. Same bar, same creator, same budget as a guess. */
+  const { found, running } = await foundAccounts()
+  for (const f of found) {
+    if (known.has(f.handle)) continue
+    if (unreachable.isCoolingOff(f.handle) || rejected.isCoolingOff(f.handle)) {
+      out.coolingOff += 1
+      continue
+    }
+    if (out.looked >= maxLookups) break
+    const e = await enrichHandle(f.handle)
+    out.looked += 1
+    known.add(f.handle)
+    await new Promise((r) => setTimeout(r, LOOKUP_SPACING_MS))
+    if (!e.reachable) {
+      if (e.status === 429 || e.status === 401 || /\b(429|401)\b/.test(e.reason ?? '')) {
+        known.delete(f.handle)
+        out.haltedEarly = true
+        break
+      }
+      unreachable.note(f.handle)
+      continue
+    }
+    unreachable.clear(f.handle)
+    const fullName = e.fullName ?? f.accountName
+    const dup = duplicatesExistingProspect(fullName, f.handle, liveProspects)
+    if (dup !== null || !isOfficialMatch({ brandName: f.name, fullName, isVerified: e.isVerified })) {
+      rejected.note(f.handle)
+      /* As the badge door records it: a page seen WITHOUT the tick is not read again every day. */
+      if (e.isVerified === false && !dryRun) {
+        const seen = { isVerified: false, displayName: fullName ?? undefined, followers: e.followers ?? f.followers ?? undefined }
+        await prisma.brandLookup.upsert({ where: { handle: f.handle }, update: seen, create: { handle: f.handle, kind: 'UNKNOWN', ...seen } })
+      }
+      out.needsHuman.push(`"${f.name}" → @${f.handle} (${fullName ?? '—'}, ${dup !== null ? `we already have @${dup} under that name` : `verified=${e.isVerified ?? '?'}`})`)
+      continue
+    }
+    if (dryRun) {
+      out.created += 1
+      continue
+    }
+    const outcome = await createBrandTarget(
+      { kind: 'BRAND', handle: f.handle, displayName: fullName ?? f.name, category: null, followers: e.followers ?? f.followers, isVerified: e.isVerified },
+      { id: f.campaignId, shortcode: f.shortcode },
+      'brand.discovered',
+      'name-search',
+      { isVerified: e.isVerified, followerCount: e.followers ?? f.followers },
+    )
+    if (outcome === 'created') out.created += 1
+  }
+  if (out.haltedEarly) ordered.length = 0
+  const guessLimit = running ? Math.min(maxLookups, out.looked + GUESSES_BESIDE_NAME_SEARCH) : maxLookups
+
   outer: for (const [name, info] of ordered) {
     for (const candidate of candidateHandlesFor(name)) {
       if (known.has(candidate)) continue
@@ -350,7 +411,7 @@ export async function discoverOfficialPages(
         out.coolingOff += 1
         continue
       }
-      if (out.looked >= maxLookups) break outer
+      if (out.looked >= guessLimit) break outer
       const e = await enrichHandle(candidate)
       out.looked += 1
       known.add(candidate)

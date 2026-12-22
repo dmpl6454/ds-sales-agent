@@ -70,6 +70,7 @@ vi.mock('@/lib/db', () => ({
     targetAccount: { findMany: vi.fn(async () => []) },
     senderAccount: { findMany: vi.fn(async () => []) },
     brandLookup: { findMany: vi.fn(async () => []) },
+    auditLog: { findMany: vi.fn(async () => []) },
   },
 }))
 vi.mock('@/detection/enrichHandle', () => ({ enrichHandle: (h: string) => enrich(h) }))

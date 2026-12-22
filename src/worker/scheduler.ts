@@ -10,6 +10,7 @@ import { istDateKey, istStamp, istDayStart, slotToCron, TIMEZONE } from '@/lib/t
 import { runSlot, withSlotLock } from './runSlot'
 import { HEARTBEAT_KEY, HEARTBEAT_STALE_MS, machineId, parseSchedulerHeartbeat, readSchedulerHeartbeat, type SchedulerHeartbeat } from './heartbeat'
 import { dispatchTick } from '@/outreach/dispatcher'
+import { nameSearchPass } from '@/detection/nameSearch'
 import { DISPATCH_INTERVAL_MINUTES, ACTIVE_FROM_HOUR, ACTIVE_TO_HOUR } from '@/outreach/pacing'
 import { runDetection } from '@/detection/pipeline'
 import { DETECT_INTERVAL_MINUTES, DETECT_LOOKBACK_HOURS } from '@/detection/cadence'
@@ -257,6 +258,8 @@ export async function detectThenDraft(
     lock?: typeof withSlotLock
     /** Injectable so the cadence tests stay hermetic — the default writes a Setting row. */
     recordOk?: typeof recordPassOk
+    /** Finds the accounts of companies a paid post names only in words. Its own failure is its own. */
+    names?: typeof nameSearchPass
   } = {},
 ): Promise<void> {
   const detect = deps.detect ?? runDetection
@@ -321,6 +324,8 @@ export async function detectThenDraft(
       (ran) => (ran === null ? undefined : recordOk('plan')),
       (e) => log.warn('outreach planning after detect failed', { error: String(e) }),
     )
+    /* Last, so it can only ever use what detection left of Meta's allowance. */
+    await (deps.names ?? nameSearchPass)().catch((e) => log.warn('name search failed', { error: describeError(e) }))
   } catch (err) {
     log.alarm('detection pass threw at top level', {
       error: err instanceof Error ? err.message : String(err),
