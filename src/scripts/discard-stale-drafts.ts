@@ -8,6 +8,7 @@ import { getSettings } from '@/lib/settings'
 import { readCategoryMemberships, categoriesFor } from '@/outreach/categories'
 import { effectiveCategories, DEFAULT_CATEGORY_SLUG } from '@/outreach/senderCategories'
 import { SINGLE_TEMPLATE_MIDDLE } from '@/outreach/compose'
+import { isStandardMessageBody } from '@/outreach/fleetTemplate'
 
 /**
  * `pnpm ig:discard-stale-drafts` — retire waiting drafts written against an older
@@ -127,7 +128,10 @@ async function main(): Promise<void> {
     })
 
     const opener = classifyOpener({ renderedBody: d.renderedBody, greetingNow })
-    const template = classifyTemplate({ renderedBody: d.renderedBody, requiredPhrase })
+    /* A personalised introduction does not carry the plain message's first line, and is current. */
+    const template = isStandardMessageBody(d.renderedBody, settings)
+      ? { shape: 'current' as const, detail: 'the body carries the standard template' }
+      : classifyTemplate({ renderedBody: d.renderedBody, requiredPhrase })
 
     /**
      * TWO INDEPENDENT REASONS A BODY CAN BE OUT OF DATE, and `stale` on EITHER is stale —

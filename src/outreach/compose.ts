@@ -9,6 +9,8 @@ import { generateMessageBody } from './generate'
 import { brandFirstTouch, publisherDisplayName, describeRecency } from './brandPitch'
 import { greetableName, renderMessage } from './render'
 import type { FleetTemplate } from './fleetTemplate'
+import { introTemplateFor, renderIntroduction, usesToken } from './introTokens'
+import { usableBrandName } from './usableName'
 import {
   followUpPostReference,
   followUpSubject,
@@ -518,6 +520,47 @@ export class NoMaterialForFollowUpError extends Error {
   }
 }
 
+/**
+ * A PERSONALISED FIRST MESSAGE (22 Dec, Sudhanshu). One implementation, two callers: the
+ * composer and `pnpm ig:intro-message`, whose preview must show what would really be sent.
+ *
+ * The post it names comes from `pickFollowUpHook` — the rule that has already been corrected
+ * twice for naming a competitor or somebody else's campaign — and it becomes the message's
+ * claim, so no later message to this recipient cites it again.
+ */
+export async function composeIntroduction(args: {
+  template: string
+  target: { handle: string; displayName: string }
+  targetId: string
+  pairId: string
+  pageName: string | null
+  now: Date
+}): Promise<{ body: string; campaignId: string | null }> {
+  let named: { id: string; postedAt: Date; subject: string } | null = null
+  if (usesToken(args.template, 'campaign')) {
+    const [watchChannels, personHandles] = await Promise.all([
+      readWatchChannels(),
+      readPersonHandles([args.target.handle]),
+    ])
+    named = await pickFollowUpHook({
+      target: { ...args.target, isPerson: personHandles.has(args.target.handle) },
+      targetId: args.targetId,
+      pairId: args.pairId,
+      now: args.now,
+      watchChannels,
+    })
+  }
+  const name = usableBrandName(args.target.displayName, args.target.handle)
+  return {
+    body: renderIntroduction(args.template, {
+      name: name === null ? null : greetableName(name),
+      campaign: named ? followUpPostReference({ postedAt: named.postedAt, subject: named.subject }) : null,
+      page: args.pageName,
+    }),
+    campaignId: named?.id ?? null,
+  }
+}
+
 export async function composeForPair(args: {
   pair: ComposablePair
   senderHandle: string
@@ -740,6 +783,25 @@ export async function composeForPair(args: {
     }
 
     if (!fleetTemplate.ok) throw new FleetTemplateNotSetError(pair.target.handle, fleetTemplate.detail)
+    const intro = introTemplateFor(settings.introTemplates, fleetTemplate.slug, senderHandle)
+    if (intro) {
+      const { body, campaignId } = await composeIntroduction({
+        template: intro,
+        target: pair.target,
+        targetId: pair.targetId,
+        pairId: pair.id,
+        pageName: pair.sender.personaBrand,
+        now,
+      })
+      return {
+        body,
+        hookLine: null,
+        variantId: variant.id,
+        campaignId: campaignId ?? hook?.id ?? null,
+        usedBespoke: false,
+        generated: false,
+      }
+    }
     const body = fleetTemplate.body.trim()
     return {
       body,

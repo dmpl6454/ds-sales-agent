@@ -3,6 +3,7 @@ import { prisma } from './db'
 import { REPLY_HALT_SCOPE_DEFAULT, REPLY_RESUME_HOURS_DEFAULT, parseReplyHaltScope, type ReplyHaltScope } from '@/outreach/replyHalt'
 import { env } from './env'
 import { fleetTemplateKey } from '@/outreach/fleetTemplate'
+import { INTRO_TEMPLATE_PREFIX } from '@/outreach/introTokens'
 import { FOLLOW_UP_DEFAULT_KEY, followUpTemplateKey } from '@/outreach/followUpTemplate'
 import {
   FLEET_MAX_PER_DAY,
@@ -320,6 +321,13 @@ export interface RuntimeSettings {
   followUpBodies: ReadonlyMap<string, string>
 
   /**
+   * PERSONALISED first messages (22 Dec, Sudhanshu), keyed by their whole Setting key —
+   * `introTemplate:<fleet>` or `introTemplate:<fleet>:<page>`. Empty means every first
+   * message is the plain standard one. See outreach/introTokens.ts.
+   */
+  introTemplates: ReadonlyMap<string, string>
+
+  /**
    * WHOSE CONVERSATIONS A REPLY HALTS — `pair` since 2026-09-01, Tabish's instruction.
    *
    * *"Only the channel (sender) which has gotten the reply should halt for 7 days."* The
@@ -482,6 +490,7 @@ function defaults(): RuntimeSettings {
     // there must not be one. Until Tabish writes it, no follow-up is drafted or sent.
     followUpBody: null,
     followUpBodies: new Map<string, string>(),
+    introTemplates: new Map<string, string>(),
     // PAIR-scoped since 2026-09-01, his instruction. See replyHalt.ts for the risk stated.
     replyHaltScope: REPLY_HALT_SCOPE_DEFAULT,
     // OFF, because the harness measured precision falling 90% -> 83% with it on while
@@ -668,6 +677,11 @@ async function readSettings(): Promise<RuntimeSettings> {
       const raw = map.get(SETTING_KEYS.followUpBody)
       return raw !== undefined && raw.trim().length > 0 ? raw.trim() : d.followUpBody
     })(),
+    introTemplates: new Map(
+      [...map]
+        .filter(([key, value]) => key.startsWith(INTRO_TEMPLATE_PREFIX) && (value?.trim() ?? '').length > 0)
+        .map(([key, value]) => [key, value.trim()] as const),
+    ),
     /** Every `followUpBody:<slug>` row, blank ones dropped. Mirrors `fleetTemplateBodies`. */
     followUpBodies: (() => {
       const out = new Map<string, string>()

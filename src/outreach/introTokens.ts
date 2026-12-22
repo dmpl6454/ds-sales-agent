@@ -1,0 +1,163 @@
+import { MIN_NEEDLE_CHARS, distinctiveSlice } from './matching'
+
+/**
+ * PERSONALISED INTRODUCTIONS (Sudhanshu, 22 Dec: "more reply and conversion").
+ *
+ * The standard message may now carry three tokens, and nothing else:
+ *
+ *   {{name}}      the recipient's brand name — `usableBrandName`, so a raw handle is never
+ *                 spoken. Empty when we do not have a real name.
+ *   {{campaign}}  "your Toxic placement on 12 Dec" — the SAME truthful reference a follow-up
+ *                 uses (`pickFollowUpHook` + `followUpPostReference`): the newest unclaimed
+ *                 paid post whose subject belongs to this recipient. Empty when there is none.
+ *                 Never invented.
+ *   {{page}}      the sending page's own name (`personaBrand`).
+ *
+ * and optional segments `[[ ... ]]`: a segment is DROPPED WHOLE when any token inside it is
+ * empty, so the fallback reads naturally — "Hi {{name}},[[ saw {{campaign}} —]] We're …".
+ *
+ * WHERE THE TEXT LIVES: its own Setting rows, `introTemplate:<fleet>` and
+ * `introTemplate:<fleet>:<page>` — NEVER the standard-message box. The hosted dashboard and
+ * the sending Mac run older builds than the planner, and an older build renders the standard
+ * box verbatim: a token there would reach a real person as literal braces. An older build
+ * does not read these rows, so it goes on writing the plain message. Undo: delete the rows.
+ *
+ * PURE. Two consumers must agree on the grammar: the composer that RENDERS, and
+ * `isStandardMessageBody`, which must still recognise a rendered introduction as one (H5
+ * refuses an introduction to a company already talking to us, and the stale-introduction
+ * sweep discards them). A personalised body is no longer equal to the template, so
+ * recognition is by the template's LITERAL parts appearing, in order.
+ */
+
+export const INTRO_TEMPLATE_PREFIX = 'introTemplate:'
+
+/** The Setting row for a fleet's personalised message, or one page's own wording in it. */
+export function introTemplateKey(slug: string, page?: string | null): string {
+  const base = `${INTRO_TEMPLATE_PREFIX}${slug.trim().toLowerCase()}`
+  return page ? `${base}:${page.trim().toLowerCase()}` : base
+}
+
+/** The page's own wording if it has one, else the fleet's, else null (send the plain message). */
+export function introTemplateFor(
+  templates: ReadonlyMap<string, string>,
+  slug: string,
+  page: string,
+): string | null {
+  return templates.get(introTemplateKey(slug, page)) ?? templates.get(introTemplateKey(slug)) ?? null
+}
+
+export const INTRO_TOKENS = ['name', 'campaign', 'page'] as const
+export type IntroToken = (typeof INTRO_TOKENS)[number]
+export type IntroValues = Partial<Record<IntroToken, string | null>>
+
+const TOKEN_RE = /\{\{\s*([a-zA-Z]+)\s*\}\}/g
+const SEGMENT_RE = /\[\[([\s\S]*?)\]\]/g
+
+export function usesToken(body: string, token: IntroToken): boolean {
+  return new RegExp(`\\{\\{\\s*${token}\\s*\\}\\}`).test(body)
+}
+
+/** Every brace/bracket problem in a template, or null. Unknown tokens are refused. */
+export function introTemplateProblem(body: string): string | null {
+  const known = new Set<string>(INTRO_TOKENS)
+  for (const m of body.matchAll(TOKEN_RE)) {
+    if (!known.has(m[1]!)) {
+      return `{{${m[1]}}} is not something we can fill in. Only {{name}}, {{campaign}} and {{page}} are allowed.`
+    }
+  }
+  const withoutTokens = body.replace(TOKEN_RE, '')
+  if (/\{|\}/.test(withoutTokens)) {
+    return 'A stray brace — write tokens exactly as {{name}}, {{campaign}} or {{page}}.'
+  }
+  const withoutSegments = withoutTokens.replace(SEGMENT_RE, (_m, inner: string) => {
+    if (/\[\[|\]\]/.test(inner)) return '[[' // nested — flagged below
+    return ''
+  })
+  if (/\[\[|\]\]/.test(withoutSegments)) {
+    return 'Optional parts must be written as [[ ... ]], closed, and not nested.'
+  }
+  return null
+}
+
+function value(values: IntroValues, token: string): string {
+  const v = (values as Record<string, string | null | undefined>)[token]
+  return (v ?? '').trim()
+}
+
+/**
+ * Render a template. Brackets are resolved first (a segment with any empty token goes),
+ * then tokens are substituted. `split/join`, never `replace` with a string, because a `$`
+ * in a brand name is a replacement pattern to `replace`.
+ */
+export function renderIntroduction(template: string, values: IntroValues): string {
+  let out = template.trim().replace(SEGMENT_RE, (_m, inner: string) => {
+    for (const m of inner.matchAll(TOKEN_RE)) {
+      if (value(values, m[1]!) === '') return ''
+    }
+    return inner
+  })
+  out = out.replace(TOKEN_RE, (_m, name: string) => value(values, name))
+  return tidy(out)
+}
+
+/** What an empty token leaves behind: "Hi ,We" → "Hi,We", doubled spaces, trailing blanks. */
+function tidy(text: string): string {
+  return text
+    .replace(/[ \t]+([,.!?;:])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .trim()
+}
+
+/** May this text be saved? Null when it may. Checked at the SHORTEST rendering there is. */
+export function checkIntroTemplate(template: string): string | null {
+  const problem = introTemplateProblem(template)
+  if (problem) return problem
+  if (distinctiveSlice(renderIntroduction(template, {})) === null) {
+    return (
+      `Too short once the name, campaign and optional parts are left out: one line must stay over ` +
+      `${MIN_NEEDLE_CHARS} characters, or every send is refused.`
+    )
+  }
+  return null
+}
+
+/**
+ * The fleet's CURRENT message with a personal opening — their wording kept, only the greeting
+ * changed. Null when it does not open with "Hi,".
+ */
+export function personalise(current: string): string | null {
+  const m = /^hi\s*,\s*/i.exec(current.trim())
+  if (!m) return null
+  return `Hi {{name}},[[ we saw {{campaign}} and would love to amplify it further.]] ${current.trim().slice(m[0].length)}`
+}
+
+/**
+ * The template's literal text, in order — what every rendering carries whatever the
+ * recipient. Optional segments and tokens are removed; each remaining piece is trimmed so
+ * the whitespace tidying above cannot break the match.
+ */
+export function literalParts(template: string): string[] {
+  return template
+    .trim()
+    .replace(SEGMENT_RE, '\u0000')
+    .replace(TOKEN_RE, '\u0000')
+    .split('\u0000')
+    .map((p) => tidy(p))
+    .filter((p) => p.length > 0)
+}
+
+/** Was `body` rendered from `template`? Every literal part appears, in order. */
+export function renderedFrom(body: string, template: string): boolean {
+  const parts = literalParts(template)
+  if (parts.length === 0) return false
+  let at = 0
+  for (const p of parts) {
+    const i = body.indexOf(p, at)
+    if (i < 0) return false
+    at = i + p.length
+  }
+  return true
+}

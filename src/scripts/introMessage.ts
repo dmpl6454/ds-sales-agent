@@ -1,0 +1,127 @@
+/**
+ * `pnpm ig:intro-message` — preview personalised FIRST messages against real recipients.
+ * Changes nothing unless --run or --off is given, and never sends anything.
+ *
+ *   --fleet marketing    that fleet instead of bollywood
+ *   --page <handle>      wording for one of our pages only (others keep the fleet's)
+ *   --text "Hi {{name}},[[ we saw {{campaign}}.]] We're …"
+ *                        your own wording; without it, the saved personalised wording, or the
+ *                        fleet's current message with a personal opening
+ *   --run                switch this wording on for new drafts
+ *   --off                go back to the plain message
+ */
+import { prisma } from '@/lib/db'
+import { getSettings, setSetting } from '@/lib/settings'
+import { composeIntroduction } from '@/outreach/compose'
+import { DEFAULT_CATEGORY_SLUG, categoriesFor } from '@/outreach/senderCategories'
+import { readCategoryMemberships } from '@/outreach/categories'
+import { routeFleets, templateForSettings } from '@/outreach/fleetTemplate'
+import { checkIntroTemplate, introTemplateFor, introTemplateKey, personalise } from '@/outreach/introTokens'
+import { DELIVERED_STATUSES } from '@/lib/constants'
+
+const ACTOR = `cli:${process.env.OPERATOR_NAME ?? 'operator'}`
+const EXAMPLES = 6
+const SAMPLE = 200
+
+function arg(name: string): string | null {
+  const i = process.argv.indexOf(name)
+  return i < 0 ? null : (process.argv[i + 1] ?? '')
+}
+
+function stop(message: string): never {
+  console.log(message)
+  process.exit(1)
+}
+
+async function main(): Promise<void> {
+  const known = new Set(['--fleet', '--page', '--text', '--run', '--off'])
+  for (const a of process.argv.slice(2)) if (a.startsWith('--') && !known.has(a)) stop(`Unknown option ${a}`)
+
+  const slug = (arg('--fleet') ?? DEFAULT_CATEGORY_SLUG).trim().toLowerCase()
+  const page = arg('--page')?.trim().replace(/^@/, '').toLowerCase() ?? null
+  const settings = await getSettings()
+  const memberships = await readCategoryMemberships()
+  const senders = await prisma.senderAccount.findMany({ where: { fleetMember: true }, orderBy: { handle: 'asc' } })
+  if (page !== null && !senders.some((s) => s.handle === page)) stop(`@${page} is not one of the pages in the rotation.`)
+
+  const current = templateForSettings(settings, [slug], [slug])
+  if (!current.ok) stop(`There is no message for the "${slug}" fleet: ${current.detail}`)
+
+  const key = introTemplateKey(slug, page)
+
+  if (process.argv.includes('--off')) {
+    if (process.argv.includes('--run')) stop('Give --run or --off, not both.')
+    const gone = await prisma.setting.deleteMany({ where: { key } })
+    if (gone.count > 0) {
+      await prisma.auditLog.create({
+        data: { actor: ACTOR, action: 'setting.changed', entity: `Setting:${key}`, detail: 'personalised first message switched off' },
+      })
+    }
+    console.log(gone.count > 0 ? `Switched off (${key}).` : `It was not on (${key}).`)
+    return
+  }
+
+  const text = (arg('--text') ?? introTemplateFor(settings.introTemplates, slug, page ?? '') ?? personalise(current.body) ?? '').trim()
+  if (text === '') stop('The current message does not open with "Hi,", so give the wording with --text.')
+  const problem = checkIntroTemplate(text)
+  if (problem) stop(problem)
+
+  console.log(`WORDING (${slug}${page ? `, @${page} only` : ''})\n${text}\n`)
+
+  /* Routes whose page has never written: the ones a first message could go out on. */
+  const pairs = await prisma.outreachPair.findMany({
+    where: {
+      sender: { fleetMember: true, ...(page ? { handle: page } : {}) },
+      target: { role: 'PROSPECT', optedOut: false, isVerified: true },
+      attempts: { none: { status: { in: [...DELIVERED_STATUSES] } } },
+    },
+    include: { sender: true, target: true },
+    orderBy: [{ target: { createdAt: 'desc' } }, { sender: { handle: 'asc' } }],
+  })
+  const seen = new Set<string>()
+  const rendered: { to: string; from: string; body: string; named: boolean }[] = []
+  for (const p of pairs) {
+    if (rendered.length >= SAMPLE) break
+    if (seen.has(p.targetId)) continue
+    const fleets = routeFleets(
+      categoriesFor(memberships.bySenderHandle, p.sender.handle),
+      categoriesFor(memberships.byTargetHandle, p.target.handle),
+    )
+    if (!fleets.includes(slug)) continue
+    seen.add(p.targetId)
+    const r = await composeIntroduction({
+      template: text,
+      target: p.target,
+      targetId: p.targetId,
+      pairId: p.id,
+      pageName: p.sender.personaBrand,
+      now: new Date(),
+    })
+    rendered.push({ to: p.target.handle, from: p.sender.handle, body: r.body, named: r.campaignId !== null })
+  }
+
+  const named = rendered.filter((r) => r.named)
+  const plain = rendered.filter((r) => !r.named)
+  console.log(`EXAMPLES (nothing is sent)\n`)
+  for (const r of [...named.slice(0, EXAMPLES - 2), ...plain.slice(0, 2)]) {
+    console.log(`@${r.from} → @${r.to}${r.named ? '' : '   (no recent campaign of theirs to name)'}\n${r.body}\n`)
+  }
+  console.log(`Of the ${rendered.length} newest companies a page has not written to, ${named.length} would hear their own campaign named.`)
+
+  if (!process.argv.includes('--run')) {
+    console.log('\nNothing changed. Add --run to switch this wording on for new drafts.')
+    return
+  }
+  await setSetting(key, text)
+  await prisma.auditLog.create({
+    data: { actor: ACTOR, action: 'setting.changed', entity: `Setting:${key}`, detail: `personalised first message switched on: ${text}` },
+  })
+  console.log(`\nSwitched on (${key}). New drafts use it; drafts already waiting keep their wording. Undo: same command with --off.`)
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((err: unknown) => {
+    console.error(err)
+    process.exit(1)
+  })

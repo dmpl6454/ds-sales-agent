@@ -1,0 +1,119 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openOutreachDb, seedPair, seedPost, seedSender, seedTarget, seedVariants, setSetting } from './helpers/outreach-db'
+
+/**
+ * PERSONALISED FIRST MESSAGES (22 Dec): the grammar, then the REAL planner writing one. What
+ * must hold: a campaign is named only when it is truthfully theirs, the named post is the one
+ * claimed, and the result is still recognised as an introduction (H5 depends on it).
+ */
+vi.mock('@/detection/igHttp', async (o) => ({
+  ...(await o<typeof import('@/detection/igHttp')>()),
+  igGet: async () => {
+    throw new Error('network')
+  },
+}))
+
+process.env.DRY_RUN = 'false'
+process.env.MAX_TOTAL_SENDS = 'unlimited'
+process.env.HOOK_MAX_AGE_HOURS = '72'
+process.env.DETECTION_CUTOFF = ''
+
+const db = await openOutreachDb('intro-tokens')
+const { prisma } = await import('@/lib/db')
+const { getSettings } = await import('@/lib/settings')
+const { runOutreach } = await import('@/outreach/plan')
+const { isStandardMessageBody, templateForSettings, SINGLE_TEMPLATE_MIDDLE } = await import('@/outreach/fleetTemplate')
+const { checkTemplateBody } = await import('@/outreach/templateGuard')
+const { checkIntroTemplate, introTemplateFor, introTemplateKey, personalise, renderIntroduction, renderedFrom } = await import(
+  '@/outreach/introTokens'
+)
+
+const T = personalise(SINGLE_TEMPLATE_MIDDLE)!
+const REST = SINGLE_TEMPLATE_MIDDLE.slice('Hi,'.length)
+
+describe('the grammar', () => {
+  it('fills the greeting and the campaign', () => {
+    expect(renderIntroduction(T, { name: 'Nykaa', campaign: 'your Toxic placement on 12 Dec' })).toBe(
+      `Hi Nykaa, we saw your Toxic placement on 12 Dec and would love to amplify it further. ${REST}`,
+    )
+  })
+  it('reads naturally when we know neither', () => {
+    expect(renderIntroduction(T, {})).toBe(`Hi, ${REST}`)
+  })
+  it('keeps a $ in a name', () => {
+    expect(renderIntroduction('Hi {{name}}, x', { name: 'A$&B' })).toBe('Hi A$&B, x')
+  })
+  it('refuses unknown tokens, stray braces, bad brackets, and text too short without its options', () => {
+    const long = 'x'.repeat(60)
+    for (const bad of [`Hi {{brand}} ${long}`, `Hi {name} ${long}`, `[[ ${long}`, `[[ a [[ b ]] ]] ${long}`, `Hi [[{{campaign}} ${long}]]`]) {
+      expect(checkIntroTemplate(bad), bad).not.toBeNull()
+    }
+    expect(checkIntroTemplate(T)).toBeNull()
+  })
+  it('the STANDARD message box still refuses tokens — older builds would send the braces', () => {
+    expect(checkTemplateBody(T).ok).toBe(false)
+  })
+  it("a page's own wording wins over the fleet's", () => {
+    const m = new Map([[introTemplateKey('bollywood'), 'fleet'], [introTemplateKey('bollywood', 'alpha'), 'own']])
+    expect(introTemplateFor(m, 'bollywood', 'alpha')).toBe('own')
+    expect(introTemplateFor(m, 'bollywood', 'bravo')).toBe('fleet')
+    expect(introTemplateFor(m, 'marketing', 'alpha')).toBeNull()
+  })
+  it('recognises its own renderings even where whitespace was tidied, and nothing else', () => {
+    const odd = `Hi {{name}} , we  run  pages .  ${'y'.repeat(50)}`
+    expect(renderedFrom(renderIntroduction(odd, { name: 'Zee' }), odd)).toBe(true)
+    expect(renderedFrom('Hi,We saw your Toxic placement on 12 Dec — happy to talk tomorrow', T)).toBe(false)
+  })
+})
+
+describe('the real planner', () => {
+  const NOW = new Date()
+  const ago = (h: number) => new Date(NOW.getTime() - h * 3600_000)
+
+  beforeEach(async () => {
+    await prisma.outreachAttempt.deleteMany()
+    await prisma.outreachPair.deleteMany()
+    await prisma.detectedCampaign.deleteMany()
+    await prisma.messageVariant.deleteMany()
+    await prisma.targetAccount.deleteMany()
+    await prisma.senderAccount.deleteMany()
+    await prisma.setting.deleteMany()
+    const s = await seedSender(prisma, { handle: 'alpha' })
+    await seedVariants(prisma, s.id)
+    const chan = await seedTarget(prisma, { handle: 'rivalpage', role: 'WATCH', kind: 'CHANNEL', displayName: 'Rival Page' })
+    const t = await seedTarget(prisma, { handle: 'loveco', displayName: 'Love Lottery' })
+    await seedPair(prisma, s.id, t.id)
+    await seedPost(prisma, { shortcode: 'P1', channelId: chan.id, postedAt: ago(5), caption: 'with @loveco', brands: '["Love Lottery Film"]' })
+  })
+  afterAll(async () => {
+    await db.close(prisma)
+  })
+  const draft = () => prisma.outreachAttempt.findFirstOrThrow({ where: { status: 'READY' } })
+
+  it('switched off, the first message is the plain one, byte for byte', async () => {
+    await runOutreach()
+    expect((await draft()).renderedBody).toBe(SINGLE_TEMPLATE_MIDDLE)
+  })
+
+  it('switched on, it greets by name, names their campaign, claims that post, and names no rival', async () => {
+    await setSetting(prisma, introTemplateKey('bollywood'), T)
+    await runOutreach()
+    const d = await draft()
+    expect(d.renderedBody).toMatch(/^Hi Love Lottery, we saw your Love Lottery Film placement on \d+ \w+ and would love to amplify it further\. We/)
+    expect(d.renderedBody.toLowerCase()).not.toContain('rival')
+    expect(d.campaignId).toBe('c_P1')
+    expect(isStandardMessageBody(d.renderedBody, await getSettings())).toBe(true)
+  })
+
+  it('a campaign that is not theirs is left out, never guessed', async () => {
+    await prisma.detectedCampaign.updateMany({ data: { brands: '["Somebody Else"]' } })
+    await setSetting(prisma, introTemplateKey('bollywood'), T)
+    await runOutreach()
+    expect((await draft()).renderedBody).toBe(`Hi Love Lottery, ${REST}`)
+  })
+
+  it('the row does not change what an older build reads', async () => {
+    await setSetting(prisma, introTemplateKey('bollywood'), T)
+    expect(templateForSettings(await getSettings(), [], [])).toMatchObject({ body: SINGLE_TEMPLATE_MIDDLE })
+  })
+})

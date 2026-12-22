@@ -1,4 +1,5 @@
 import { DEFAULT_CATEGORY_SLUG, effectiveCategories } from './senderCategories'
+import { renderedFrom } from './introTokens'
 
 /**
  * WHICH STANDARD MESSAGE DOES THIS ROUTE SEND? — one rule, three callers.
@@ -202,6 +203,8 @@ export const SINGLE_TEMPLATE_MIDDLE = `Hi,We’re an Entertainment & Pop Culture
 export interface TemplateSettings {
   singleTemplateBody: string | null
   fleetTemplateBodies: ReadonlyMap<string, string>
+  /** Personalised wordings by Setting key — see introTokens.ts. Absent means none. */
+  introTemplates?: ReadonlyMap<string, string>
 }
 
 /**
@@ -245,7 +248,14 @@ export function isStandardMessageBody(body: string | null, settings: TemplateSet
     const t = raw.trim()
     if (t.length > 0) standard.add(t)
   }
-  return standard.has(b)
+  if (standard.has(b)) return true
+  /* A PERSONALISED introduction is not byte-equal to its template, so it is recognised by the
+     template's literal parts, in order. Without this H5 and the stale-introduction sweep would
+     stop seeing introductions the day one is switched on. See introTokens.ts. */
+  for (const t of settings.introTemplates?.values() ?? []) {
+    if (renderedFrom(b, t)) return true
+  }
+  return false
 }
 
 /**
