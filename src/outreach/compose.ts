@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db'
 import { DELIVERED_STATUSES, IN_FLIGHT_STATUSES } from '@/lib/constants'
-import { newMaterialFloor } from '@/lib/cutoff'
+import { detectionCutoff, newMaterialFloor } from '@/lib/cutoff'
 import { campaignsNamingHandleRows } from './materialAllowance'
 import { readStringArray } from '@/lib/json'
 import { log } from '@/lib/logger'
@@ -14,6 +14,8 @@ import { usableBrandName } from './usableName'
 import { writeOpening } from './postOpening'
 import {
   followUpPostReference,
+  namesOnlyThem,
+  ownCampaignReference,
   followUpSubject,
   renderFollowUp,
   isFollowUp,
@@ -521,67 +523,137 @@ export class NoMaterialForFollowUpError extends Error {
   }
 }
 
+/** How far back a FIRST message may look for the recipient's own campaign. */
+export const INTRO_POST_MAX_AGE_DAYS = 14
+
+export type IntroPost = { id: string; caption: string; frameText: string | null; subject: string | null; reference: string }
+export type NoIntroPost = 'no-recent-post' | 'not-clearly-theirs' | 'already-told'
+
+/**
+ * WHICH OF THEIR PAID POSTS A FIRST MESSAGE MENTIONS (22 Dec).
+ *
+ * Measured on the box: with the follow-up's own pick, 1 of 200 companies had a post to name.
+ * That pick answers "is there NEW material?" — 72 hours, and no post any message ever claimed.
+ * An introduction asks something else: "what have we seen of theirs that nobody has told them?"
+ *
+ *   window   14 days. The plain line states the date, so an older post is still a true one.
+ *   told     judged by what was SAID, not by the claim. The plain introduction claims a post
+ *            and never mentions it, so the claim alone proves nothing; a body that already
+ *            speaks the subject does — which also covers another copy of the same campaign.
+ *   subject  `followUpSubject`, unchanged, or a post naming them and nobody else.
+ */
+export async function pickIntroductionPost(args: {
+  target: { handle: string; displayName: string; isPerson: boolean }
+  name: string | null
+  targetId: string
+  now: Date
+  watchChannels: readonly { handle: string; displayName: string | null }[]
+}): Promise<IntroPost | NoIntroPost> {
+  const floor = new Date(
+    Math.max(args.now.getTime() - INTRO_POST_MAX_AGE_DAYS * 86_400_000, detectionCutoff().getTime()),
+  )
+  const naming = (await campaignsNamingHandleRows(prisma, args.target, floor)).sort(
+    (a, b) => b.postedAt.getTime() - a.postedAt.getTime(),
+  )
+  if (naming.length === 0) return 'no-recent-post'
+  const [rows, sent] = await Promise.all([
+    prisma.detectedCampaign.findMany({
+      where: { id: { in: naming.map((n) => n.id) } },
+      select: { id: true, brands: true, caption: true, frameText: true, target: { select: { handle: true, displayName: true } } },
+    }),
+    prisma.outreachAttempt.findMany({
+      where: { targetId: args.targetId, status: { in: [...IN_FLIGHT_STATUSES] } },
+      select: { renderedBody: true },
+    }),
+  ])
+  const said = sent.map((a) => (a.renderedBody ?? '').toLowerCase())
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  let told = false
+  for (const n of naming) {
+    const row = byId.get(n.id)
+    if (!row) continue
+    const brands = readStringArray(row.brands)
+    const subject = followUpSubject(brands, row.target, args.target, args.watchChannels)
+    const own = subject === null && !args.target.isPerson && namesOnlyThem(brands, row.target, args.target, args.watchChannels)
+    if (subject === null && !own) continue
+    /* Their own name is what a written opening about such a post must carry; a plain or generic
+       message never speaks a recipient's name, a personalised one always does. */
+    const spoken = subject ?? args.name
+    if (spoken !== null && said.some((b) => b.includes(spoken.toLowerCase()))) {
+      told = true
+      continue
+    }
+    return {
+      id: n.id,
+      caption: row.caption,
+      frameText: row.frameText,
+      subject: spoken,
+      reference: subject !== null ? followUpPostReference({ postedAt: n.postedAt, subject }) : ownCampaignReference(n.postedAt),
+    }
+  }
+  return told ? 'already-told' : 'not-clearly-theirs'
+}
+
 /**
  * A PERSONALISED FIRST MESSAGE (22 Dec, Sudhanshu). One implementation, two callers: the
  * composer and `pnpm ig:intro-message`, whose preview must show what would really be sent.
  *
- * The post it names comes from `pickFollowUpHook` — the rule that has already been corrected
- * twice for naming a competitor or somebody else's campaign — and it becomes the message's
- * claim, so no later message to this recipient cites it again.
+ * The post it mentions is `pickIntroductionPost`'s, and becomes the message's claim, so no
+ * follow-up to this recipient cites it again.
  */
 export async function composeIntroduction(args: {
   template: string
   target: { handle: string; displayName: string }
   targetId: string
-  pairId: string
   pageName: string | null
   now: Date
   /** False skips the model and shows the plain opening — for counting, never for a draft. */
   readPost?: boolean
-}): Promise<{ body: string; campaignId: string | null }> {
-  let named: { id: string; postedAt: Date; subject: string } | null = null
-  let written: string | null = null
+}): Promise<{ body: string; campaignId: string | null; why: NoIntroPost | null }> {
   const stored = usableBrandName(args.target.displayName, args.target.handle)
   const name = stored === null ? null : greetableName(stored)
   const wantsOpening = usesToken(args.template, 'opening')
+  let post: IntroPost | null = null
+  let why: NoIntroPost | null = null
+  let written: string | null = null
   if (wantsOpening || usesToken(args.template, 'campaign')) {
     const [watchChannels, personHandles] = await Promise.all([
       readWatchChannels(),
       readPersonHandles([args.target.handle]),
     ])
-    named = await pickFollowUpHook({
-      target: { ...args.target, isPerson: personHandles.has(args.target.handle) },
+    const picked = await pickIntroductionPost({
+      target: {
+        handle: args.target.handle,
+        displayName: args.target.displayName,
+        isPerson: personHandles.has(args.target.handle),
+      },
+      name,
       targetId: args.targetId,
-      pairId: args.pairId,
       now: args.now,
       watchChannels,
     })
-    if (named && wantsOpening && args.readPost !== false) {
-      const post = await prisma.detectedCampaign.findUnique({
-        where: { id: named.id },
-        select: { caption: true, frameText: true },
+    if (typeof picked === 'string') why = picked
+    else post = picked
+    if (post?.subject && wantsOpening && args.readPost !== false) {
+      written = await writeOpening({
+        recipientName: name,
+        handle: args.target.handle,
+        subject: post.subject,
+        caption: post.caption,
+        frameText: post.frameText,
+        watchChannels,
       })
-      if (post) {
-        written = await writeOpening({
-          recipientName: name,
-          handle: args.target.handle,
-          subject: named.subject,
-          caption: post.caption,
-          frameText: post.frameText,
-          watchChannels,
-        })
-      }
     }
   }
-  const campaign = named ? followUpPostReference({ postedAt: named.postedAt, subject: named.subject }) : null
   return {
     body: renderIntroduction(args.template, {
       name,
-      opening: written ?? (campaign ? plainOpening(campaign) : null),
-      campaign,
+      opening: written ?? (post ? plainOpening(post.reference) : null),
+      campaign: post?.reference ?? null,
       page: args.pageName,
     }),
-    campaignId: named?.id ?? null,
+    campaignId: post?.id ?? null,
+    why,
   }
 }
 
@@ -813,7 +885,6 @@ export async function composeForPair(args: {
         template: intro,
         target: pair.target,
         targetId: pair.targetId,
-        pairId: pair.id,
         pageName: pair.sender.personaBrand,
         now,
       })

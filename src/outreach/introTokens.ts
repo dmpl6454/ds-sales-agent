@@ -10,9 +10,9 @@ import { MIN_NEEDLE_CHARS, distinctiveSlice } from './matching'
  *   {{opening}}   one sentence written from the post itself, checked against it
  *                 (`postOpening.ts`); the plain line "we saw {{campaign}} and …" when there is
  *                 none that passes, and empty when there is no campaign.
- *   {{campaign}}  "your Toxic placement on 12 Dec" — the SAME truthful reference a follow-up
- *                 uses (`pickFollowUpHook` + `followUpPostReference`): the newest unclaimed
- *                 paid post whose subject belongs to this recipient. Empty when there is none.
+ *   {{campaign}}  "your Toxic placement on 12 Dec" — or "your campaign on 12 Dec":
+ *                 the newest paid post of the last 14 days that is clearly theirs and that no
+ *                 message has told them about (`pickIntroductionPost`, compose.ts). Empty when there is none.
  *                 Never invented.
  *   {{page}}      the sending page's own name (`personaBrand`).
  *
@@ -127,7 +127,7 @@ export function checkIntroTemplate(template: string): string | null {
   return null
 }
 
-/** Said when no written opening passes. True of any post `pickFollowUpHook` returns. */
+/** Said when no written opening passes. True of any post `pickIntroductionPost` returns. */
 export function plainOpening(campaign: string): string {
   return `we saw ${campaign} and would love to amplify it further.`
 }

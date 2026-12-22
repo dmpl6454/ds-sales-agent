@@ -81,6 +81,7 @@ async function main(): Promise<void> {
     include: { sender: true, target: true },
     orderBy: [{ target: { createdAt: 'desc' } }, { sender: { handle: 'asc' } }],
   })
+  const reasons = { 'no-recent-post': 0, 'not-clearly-theirs': 0, 'already-told': 0 }
   const seen = new Set<string>()
   const rendered: { to: string; from: string; body: string; named: boolean; campaignId: string | null; args: Parameters<typeof composeIntroduction>[0] }[] = []
   for (const p of pairs) {
@@ -96,11 +97,11 @@ async function main(): Promise<void> {
       template: text,
       target: p.target,
       targetId: p.targetId,
-      pairId: p.id,
       pageName: p.sender.personaBrand,
       now: new Date(),
     }
     const r = await composeIntroduction({ ...args, readPost: false })
+    if (r.why) reasons[r.why] += 1
     rendered.push({ to: p.target.handle, from: p.sender.handle, body: r.body, named: r.campaignId !== null, campaignId: r.campaignId, args })
   }
 
@@ -122,7 +123,13 @@ async function main(): Promise<void> {
     }),
   )
   for (const e of examples) console.log(`@${e.from} → @${e.to}${e.source}\n${e.post}MESSAGE: ${e.body}\n`)
-  console.log(`Of the ${rendered.length} newest companies a page has not written to, ${named.length} would hear their own campaign named.`)
+  console.log(
+    `Of the ${rendered.length} newest companies a page has not written to:\n` +
+      `  ${named.length} would hear about their own campaign\n` +
+      `  ${reasons['no-recent-post']} have had no paid post in 14 days\n` +
+      `  ${reasons['not-clearly-theirs']} have one, but the post names several brands or it is not clear which is theirs\n` +
+      `  ${reasons['already-told']} have already been told about theirs by another page`,
+  )
 
   if (!process.argv.includes('--run')) {
     console.log('\nNothing changed. Add --run to switch this wording on for new drafts.')

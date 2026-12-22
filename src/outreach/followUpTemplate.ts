@@ -302,6 +302,11 @@ export function isIntroductionToSomeoneWhoKnowsUs(a: {
  * that is handled rather than ignored: `plan.ts` renders this exact body before deciding, so
  * such a pair is refused as a repeat instead of writing a draft the gate would wedge.
  */
+/** "your campaign on 12 Dec" — when the post names only them. See `namesOnlyThem`. */
+export function ownCampaignReference(postedAt: Date): string {
+  return `your campaign on ${istDayMonth(postedAt)}`
+}
+
 export function followUpPostReference(post: { postedAt: Date; subject: string }): string {
   return `your ${post.subject.trim()} placement on ${istDayMonth(post.postedAt)}`
 }
@@ -558,3 +563,20 @@ export const SHORTEST_POST_REFERENCE = followUpPostReference({
      case. "Ace" is a real live prospect's display name, so this is not a hypothetical. */
   subject: 'Ace',
 })
+
+/**
+ * Does this paid post name the recipient and NOBODY else? Then "your campaign" is true of it,
+ * though there is no separate title to speak. Used by first messages only (22 Dec). The
+ * publisher and every watched page are stripped first, as `followUpSubject` does; any other
+ * name left over — speakable or not — means a second party, and the answer is no.
+ */
+export function namesOnlyThem(
+  brands: readonly string[],
+  publisher: { handle: string; displayName: string | null },
+  recipient: { handle: string; displayName: string | null },
+  watchChannels: readonly { handle: string; displayName: string | null }[],
+): boolean {
+  const mine = [recipient.handle, recipient.displayName ?? ''].map(squashName).filter((s) => s.length > 0)
+  const named = stripChannelMarksFromBrands(brands, [publisher, ...watchChannels]).filter((b) => squashName(b).length > 0)
+  return named.length > 0 && named.every((b) => mine.includes(squashName(b)))
+}

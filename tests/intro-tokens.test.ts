@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openOutreachDb, seedPair, seedPost, seedSender, seedTarget, seedVariants, setSetting } from './helpers/outreach-db'
+import { openOutreachDb, seedDelivery, targetId, seedPair, seedPost, seedSender, seedTarget, seedVariants, setSetting } from './helpers/outreach-db'
 
 /**
  * PERSONALISED FIRST MESSAGES (22 Dec): the grammar, then the REAL planner writing one. What
@@ -22,6 +22,7 @@ process.env.DETECTION_CUTOFF = ''
 
 const db = await openOutreachDb('intro-tokens')
 const { prisma } = await import('@/lib/db')
+const { composeIntroduction } = await import('@/outreach/compose')
 const { getSettings } = await import('@/lib/settings')
 const { runOutreach } = await import('@/outreach/plan')
 const { isStandardMessageBody, templateForSettings, SINGLE_TEMPLATE_MIDDLE } = await import('@/outreach/fleetTemplate')
@@ -140,6 +141,38 @@ describe('the real planner', () => {
       vi.unstubAllEnvs()
       vi.unstubAllGlobals()
     }
+  })
+
+  /* An earlier page's message to the same company, sent long enough ago to allow another. */
+  async function toldBefore(body: string) {
+    const bravo = await seedSender(prisma, { handle: 'bravo' })
+    await seedVariants(prisma, bravo.id)
+    const { id } = await seedPair(prisma, bravo.id, targetId('loveco'))
+    await seedDelivery(prisma, { pairId: id, sentAt: ago(24 * 10), touchNumber: 1, body, campaignId: 'c_P1' })
+  }
+  const intro = () => prisma.targetAccount.findFirstOrThrow({ where: { handle: 'loveco' } }).then((target) =>
+    composeIntroduction({ template: T, target, targetId: target.id, pageName: null, now: NOW }))
+
+  it('a five-day-old post is still named, a month-old one is not', async () => {
+    await prisma.detectedCampaign.updateMany({ data: { postedAt: ago(24 * 5) } })
+    expect((await intro()).campaignId).toBe('c_P1')
+    await prisma.detectedCampaign.updateMany({ data: { postedAt: ago(24 * 30) } })
+    expect(await intro()).toMatchObject({ campaignId: null, why: 'no-recent-post' })
+  })
+  it('a post claimed by a plain message that never mentioned it can still be named', async () => {
+    await toldBefore(SINGLE_TEMPLATE_MIDDLE)
+    expect((await intro()).campaignId).toBe('c_P1')
+  })
+  it('a campaign another page already spoke about is not repeated, even from another copy of the post', async () => {
+    await toldBefore('Hi,We saw your Love Lottery Film placement on 1 Dec')
+    await seedPost(prisma, { shortcode: 'P2', channelId: targetId('rivalpage'), postedAt: ago(2), caption: '@loveco', brands: '["Love Lottery Film"]' })
+    expect(await intro()).toMatchObject({ campaignId: null, why: 'already-told', body: `Hi Love Lottery, ${REST}` })
+  })
+  it('a post naming only them is "your campaign"; one naming a second brand is not', async () => {
+    await prisma.detectedCampaign.updateMany({ data: { brands: '["Love Lottery","@loveco","Rival Page"]' } })
+    expect((await intro()).body).toMatch(/^Hi Love Lottery, we saw your campaign on \d+ \w+ and would love/)
+    await prisma.detectedCampaign.updateMany({ data: { brands: '["Love Lottery","otherbrand"]' } })
+    expect(await intro()).toMatchObject({ campaignId: null, why: 'not-clearly-theirs' })
   })
 
   it('a campaign that is not theirs is left out, never guessed', async () => {
