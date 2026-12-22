@@ -580,3 +580,37 @@ export function namesOnlyThem(
   const named = stripChannelMarksFromBrands(brands, [publisher, ...watchChannels]).filter((b) => squashName(b).length > 0)
   return named.length > 0 && named.every((b) => mine.includes(squashName(b)))
 }
+
+/**
+ * The names on a post that may be said to someone who merely APPEARS on it — or null when the
+ * post must not be spoken of at all: one of its names is an account of the publisher's own
+ * under another handle (@socialsamosaevents on @officialsocialsamosa), so what it promotes may
+ * be a rival's own event. That exact post once put a rival's event in fourteen messages.
+ */
+export function namesOnPost(
+  brands: readonly string[],
+  publisher: { handle: string; displayName: string | null },
+  recipient: { handle: string; displayName: string | null },
+  watchChannels: readonly { handle: string; displayName: string | null }[],
+): string[] | null {
+  const mine = [recipient.handle, recipient.displayName ?? ''].map(squashName)
+  const others = stripChannelMarksFromBrands(brands, [publisher, ...watchChannels]).filter(
+    (b) => b.trim().length >= MIN_SUBJECT_LENGTH && !mine.includes(squashName(b)),
+  )
+  /* Asked of the RAW list too: a second account of the publisher's is stripped as its own mark
+     above, which removes the only evidence that the remaining name is the publisher's event. */
+  const own = squashName(publisher.handle)
+  const siblings = brands.filter((b) => b.includes('@') && squashName(b) !== own)
+  if ([...others, ...siblings].some((b) => sharesRun(squashName(b), own, 8))) return null
+  return others.map((b) => b.trim()).filter((b) => !b.includes('@') && b !== b.toLowerCase())
+}
+
+function sharesRun(a: string, b: string, length: number): boolean {
+  for (let i = 0; i + length <= a.length; i += 1) if (b.includes(a.slice(i, i + length))) return true
+  return false
+}
+
+/** True of anyone Instagram shows on a paid post, whatever their part in it was. */
+export function appearanceReference(postedAt: Date, appearance: 'tagged' | 'mentioned'): string {
+  return `the campaign post you were ${appearance} in on ${istDayMonth(postedAt)}`
+}

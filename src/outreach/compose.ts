@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import { DELIVERED_STATUSES, IN_FLIGHT_STATUSES } from '@/lib/constants'
 import { detectionCutoff, newMaterialFloor } from '@/lib/cutoff'
-import { campaignsNamingHandleRows } from './materialAllowance'
+import { campaignsNamingHandleRows, mentionsHandleExactly } from './materialAllowance'
 import { readStringArray } from '@/lib/json'
 import { log } from '@/lib/logger'
 import { getSettings } from '@/lib/settings'
@@ -11,9 +11,11 @@ import { greetableName, renderMessage } from './render'
 import type { FleetTemplate } from './fleetTemplate'
 import { introTemplateFor, plainOpening, renderIntroduction, usesToken } from './introTokens'
 import { usableBrandName } from './usableName'
-import { writeOpening } from './postOpening'
+import { writeOpening, type Appearance } from './postOpening'
 import {
+  appearanceReference,
   followUpPostReference,
+  namesOnPost,
   namesOnlyThem,
   ownCampaignReference,
   followUpSubject,
@@ -526,7 +528,7 @@ export class NoMaterialForFollowUpError extends Error {
 /** How far back a FIRST message may look for the recipient's own campaign. */
 export const INTRO_POST_MAX_AGE_DAYS = 14
 
-export type IntroPost = { id: string; caption: string; frameText: string | null; subject: string | null; reference: string }
+export type IntroPost = { id: string; caption: string; frameText: string | null; subjects: string[]; reference: string; appearance: Appearance | null }
 export type NoIntroPost = 'no-recent-post' | 'not-clearly-theirs' | 'already-told'
 
 /**
@@ -541,6 +543,8 @@ export type NoIntroPost = 'no-recent-post' | 'not-clearly-theirs' | 'already-tol
  *            and never mentions it, so the claim alone proves nothing; a body that already
  *            speaks the subject does — which also covers another copy of the same campaign.
  *   subject  `followUpSubject`, unchanged, or a post naming them and nobody else.
+ *   else     a post Instagram shows them on (tag or @mention) whose campaign is not clearly
+ *            theirs: only "we saw you tagged in …" may be said. Used when no post is theirs.
  */
 export async function pickIntroductionPost(args: {
   target: { handle: string; displayName: string; isPerson: boolean }
@@ -559,7 +563,7 @@ export async function pickIntroductionPost(args: {
   const [rows, sent] = await Promise.all([
     prisma.detectedCampaign.findMany({
       where: { id: { in: naming.map((n) => n.id) } },
-      select: { id: true, brands: true, caption: true, frameText: true, target: { select: { handle: true, displayName: true } } },
+      select: { id: true, brands: true, caption: true, frameText: true, taggedAccounts: true, target: { select: { handle: true, displayName: true } } },
     }),
     prisma.outreachAttempt.findMany({
       where: { targetId: args.targetId, status: { in: [...IN_FLIGHT_STATUSES] } },
@@ -569,13 +573,28 @@ export async function pickIntroductionPost(args: {
   const said = sent.map((a) => (a.renderedBody ?? '').toLowerCase())
   const byId = new Map(rows.map((r) => [r.id, r]))
   let told = false
+  let appears: IntroPost | null = null
   for (const n of naming) {
     const row = byId.get(n.id)
     if (!row) continue
     const brands = readStringArray(row.brands)
     const subject = followUpSubject(brands, row.target, args.target, args.watchChannels)
     const own = subject === null && !args.target.isPerson && namesOnlyThem(brands, row.target, args.target, args.watchChannels)
-    if (subject === null && !own) continue
+    if (subject === null && !own) {
+      if (appears !== null || !mentionsHandleExactly(row, args.target.handle)) continue
+      const names = namesOnPost(brands, row.target, args.target, args.watchChannels)
+      if (names === null) continue
+      const appearance: Appearance = mentionsHandleExactly({ caption: '', taggedAccounts: row.taggedAccounts }, args.target.handle)
+        ? 'tagged'
+        : 'mentioned'
+      const reference = appearanceReference(n.postedAt, appearance)
+      if (said.some((b) => b.includes(reference) || names.some((x) => b.includes(x.toLowerCase())))) {
+        told = true
+        continue
+      }
+      appears = { id: n.id, caption: row.caption, frameText: row.frameText, subjects: names, reference, appearance }
+      continue
+    }
     /* Their own name is what a written opening about such a post must carry; a plain or generic
        message never speaks a recipient's name, a personalised one always does. */
     const spoken = subject ?? args.name
@@ -587,10 +606,12 @@ export async function pickIntroductionPost(args: {
       id: n.id,
       caption: row.caption,
       frameText: row.frameText,
-      subject: spoken,
+      subjects: spoken === null ? [] : [spoken],
+      appearance: null,
       reference: subject !== null ? followUpPostReference({ postedAt: n.postedAt, subject }) : ownCampaignReference(n.postedAt),
     }
   }
+  if (appears !== null) return appears
   return told ? 'already-told' : 'not-clearly-theirs'
 }
 
@@ -609,7 +630,7 @@ export async function composeIntroduction(args: {
   now: Date
   /** False skips the model and shows the plain opening — for counting, never for a draft. */
   readPost?: boolean
-}): Promise<{ body: string; campaignId: string | null; why: NoIntroPost | null }> {
+}): Promise<{ body: string; campaignId: string | null; why: NoIntroPost | null; appearance: Appearance | null }> {
   const stored = usableBrandName(args.target.displayName, args.target.handle)
   const name = stored === null ? null : greetableName(stored)
   const wantsOpening = usesToken(args.template, 'opening')
@@ -634,11 +655,12 @@ export async function composeIntroduction(args: {
     })
     if (typeof picked === 'string') why = picked
     else post = picked
-    if (post?.subject && wantsOpening && args.readPost !== false) {
+    if (post && post.subjects.length > 0 && wantsOpening && args.readPost !== false) {
       written = await writeOpening({
         recipientName: name,
         handle: args.target.handle,
-        subject: post.subject,
+        subjects: post.subjects,
+        appearance: post.appearance,
         caption: post.caption,
         frameText: post.frameText,
         watchChannels,
@@ -654,6 +676,7 @@ export async function composeIntroduction(args: {
     }),
     campaignId: post?.id ?? null,
     why,
+    appearance: post?.appearance ?? null,
   }
 }
 

@@ -7,7 +7,8 @@ const { checkOpening, resetOpeningRestForTests, writeOpening } = await import('@
 const INPUT = {
   recipientName: 'KVN Productions',
   handle: 'kvn.productions',
-  subject: 'Toxic',
+  subjects: ['Toxic'],
+  appearance: null,
   caption: 'The trailer of Toxic is here! #Yash and #KiaraAdvani in a dark new world. In cinemas soon. @viralbhayani',
   frameText: 'TOXIC TRAILER OUT NOW',
   watchChannels: [{ handle: 'viralbhayani', displayName: 'Viral Bhayani' }],
@@ -34,6 +35,23 @@ describe('checkOpening', () => {
     ['far too long', GOOD.replace('dark', 'dark '.repeat(40).trim())],
   ])('refuses %s', (_n, s) => {
     expect(checkOpening(s, INPUT)).not.toBeNull()
+  })
+})
+
+describe('someone who only appears on the post', () => {
+  const ON = { ...INPUT, subjects: ['Yash', 'Toxic'], appearance: 'tagged' as const }
+  const ok = 'we saw you tagged in the trailer launch of Toxic with Yash, and would love to take it to a wider audience.'
+  it('may be told they were tagged in it', () => {
+    expect(checkOpening(ok, ON)).toBeNull()
+  })
+  it.each([
+    ['calls it theirs', ok.replace('the trailer launch', 'the launch of your trailer')],
+    ['says what they did', ok.replace('with Yash', 'and you with Yash')],
+    ['drops the opening words', ok.replace('we saw you tagged in', 'we loved')],
+    ['says mentioned when it was a tag', ok.replace('tagged', 'mentioned')],
+    ['names nothing on the post', ok.replace('Toxic with Yash', 'the new film')],
+  ])('refuses a line that %s', (_n, s) => {
+    expect(checkOpening(s, ON)).not.toBeNull()
   })
 })
 

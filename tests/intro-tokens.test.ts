@@ -172,11 +172,29 @@ describe('the real planner', () => {
     await prisma.detectedCampaign.updateMany({ data: { brands: '["Love Lottery","@loveco","Rival Page"]' } })
     expect((await intro()).body).toMatch(/^Hi Love Lottery, we saw your campaign on \d+ \w+ and would love/)
     await prisma.detectedCampaign.updateMany({ data: { brands: '["Love Lottery","otherbrand"]' } })
+    expect((await intro()).body).not.toContain('your campaign')
+  })
+
+  it('on somebody else\u2019s campaign, says only that they were tagged or mentioned', async () => {
+    await prisma.detectedCampaign.updateMany({ data: { brands: '["Haiwaan","Thespian Films"]' } })
+    expect((await intro()).body).toMatch(/^Hi Love Lottery, we saw the campaign post you were mentioned in on \d+ \w+ and/)
+    await prisma.detectedCampaign.updateMany({ data: { taggedAccounts: '["loveco"]' } })
+    expect(await intro()).toMatchObject({ campaignId: 'c_P1', appearance: 'tagged' })
+    /* Told once about Haiwaan by any page, never again. */
+    await toldBefore('Hi, we saw you tagged in the launch of Haiwaan.')
+    expect(await intro()).toMatchObject({ campaignId: null, why: 'already-told' })
+  })
+  it('their own campaign wins over a newer post they merely appear on', async () => {
+    await seedPost(prisma, { shortcode: 'P2', channelId: targetId('rivalpage'), postedAt: ago(1), caption: '@loveco', brands: '["Haiwaan","Other Co"]' })
+    expect(await intro()).toMatchObject({ campaignId: 'c_P1', appearance: null })
+  })
+  it('says nothing about a post promoting the publisher\u2019s own event', async () => {
+    await prisma.detectedCampaign.updateMany({ data: { brands: '["@rivalpageevents","Festive Marketing Camp"]' } })
     expect(await intro()).toMatchObject({ campaignId: null, why: 'not-clearly-theirs' })
   })
 
-  it('a campaign that is not theirs is left out, never guessed', async () => {
-    await prisma.detectedCampaign.updateMany({ data: { brands: '["Somebody Else"]' } })
+  it('a name in the wording alone, with no tag or mention, is not used', async () => {
+    await prisma.detectedCampaign.updateMany({ data: { caption: 'no handle here', brands: '["Love Lottery","Somebody Else"]' } })
     await setSetting(prisma, introTemplateKey('bollywood'), T)
     await runOutreach()
     expect((await draft()).renderedBody).toBe(`Hi Love Lottery, ${REST}`)

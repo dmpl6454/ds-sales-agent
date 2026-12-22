@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   })
   const reasons = { 'no-recent-post': 0, 'not-clearly-theirs': 0, 'already-told': 0 }
   const seen = new Set<string>()
-  const rendered: { to: string; from: string; body: string; named: boolean; campaignId: string | null; args: Parameters<typeof composeIntroduction>[0] }[] = []
+  const rendered: { to: string; from: string; body: string; named: boolean; appears: boolean; campaignId: string | null; args: Parameters<typeof composeIntroduction>[0] }[] = []
   for (const p of pairs) {
     if (rendered.length >= SAMPLE) break
     if (seen.has(p.targetId)) continue
@@ -102,22 +102,24 @@ async function main(): Promise<void> {
     }
     const r = await composeIntroduction({ ...args, readPost: false })
     if (r.why) reasons[r.why] += 1
-    rendered.push({ to: p.target.handle, from: p.sender.handle, body: r.body, named: r.campaignId !== null, campaignId: r.campaignId, args })
+    rendered.push({ to: p.target.handle, from: p.sender.handle, body: r.body, named: r.campaignId !== null, appears: r.appearance !== null, campaignId: r.campaignId, args })
   }
 
   const named = rendered.filter((r) => r.named)
+  const theirs = named.filter((r) => !r.appears)
+  const appearing = named.filter((r) => r.appears)
   const plain = rendered.filter((r) => !r.named)
   console.log(`EXAMPLES (nothing is sent)\n`)
   if (!process.env.DEEPSEEK_API_KEY) console.log('No DEEPSEEK_API_KEY on this machine, so posts are not read: every example shows the plain opening.\n')
   const examples = await Promise.all(
-    [...named.slice(0, EXAMPLES), ...plain.slice(0, 1)].map(async (r) => {
+    [...theirs.slice(0, 3), ...appearing.slice(0, EXAMPLES), ...plain.slice(0, 1)].map(async (r) => {
       if (!r.named) return { ...r, source: '   (no recent campaign of theirs to name)', post: '' }
       const post = await prisma.detectedCampaign.findUnique({ where: { id: r.campaignId! }, select: { caption: true, permalink: true } })
       const { body } = await composeIntroduction(r.args)
       return {
         ...r,
         body,
-        source: body === r.body ? '   (plain opening)' : '   (written from the post)',
+        source: body === r.body ? '   (plain opening)' : `   (written from the post${r.appears ? ', they appear on it' : ''})`,
         post: `THE POST: ${post?.permalink ?? ''}\n"${(post?.caption ?? '').replace(/\s+/g, ' ').slice(0, 220)}"\n`,
       }
     }),
@@ -125,9 +127,10 @@ async function main(): Promise<void> {
   for (const e of examples) console.log(`@${e.from} → @${e.to}${e.source}\n${e.post}MESSAGE: ${e.body}\n`)
   console.log(
     `Of the ${rendered.length} newest companies a page has not written to:\n` +
-      `  ${named.length} would hear about their own campaign\n` +
+      `  ${theirs.length} would hear about their own campaign\n` +
+      `  ${appearing.length} would hear "we saw you tagged in …" about a campaign they appear on\n` +
       `  ${reasons['no-recent-post']} have had no paid post in 14 days\n` +
-      `  ${reasons['not-clearly-theirs']} have one, but the post names several brands or it is not clear which is theirs\n` +
+      `  ${reasons['not-clearly-theirs']} have one we should not speak of (not tagged or mentioned, or the page’s own event)\n` +
       `  ${reasons['already-told']} have already been told about theirs by another page`,
   )
 
