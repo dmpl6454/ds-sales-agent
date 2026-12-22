@@ -249,6 +249,15 @@ describe('the Mac', () => {
     await prisma.detectedCampaign.update({ where: { id: '1' }, data: { verdict: 'ORGANIC' } })
     expect(await run()).toMatchObject({ looked: 0, created: 0 })
   })
+  it('never offers the platform itself, an answer stored earlier included', async () => {
+    await post('1', 'Follow Lenskart on Instagram')
+    accounts.set('instagram', { name: 'Instagram', followers: 9e8 })
+    online([{ name: 'Instagram', handles: ['instagram'] }, { name: 'Lenskart', handles: ['instagram'] }])
+    await nameSearchPass()
+    expect(asked).not.toContain('instagram')
+    await prisma.auditLog.create({ data: { actor: 'x', action: 'name.searched-2', entity: 'x', detail: JSON.stringify([{ name: 'Instagram', handle: 'instagram', campaignId: '1', shortcode: 'S1' }]) } })
+    expect((await foundAccounts()).found.map((f) => f.handle)).not.toContain('instagram')
+  })
   it('no blue tick: not added, and remembered', async () => {
     await found()
     enrich.mockResolvedValue({ reachable: true, isVerified: false, fullName: 'Lenskart', followers: null, status: null, reason: null })

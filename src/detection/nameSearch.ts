@@ -58,6 +58,8 @@ const CLEARLY_THEM = 100_000
 const indian = (f: { accountName: string | null }): boolean => /\bindia\b/i.test(f.accountName ?? '')
 /** The search's stored answers. Renamed when the search itself changes, so old misses are asked again. */
 const SEARCHED = 'name.searched-2'
+/** The platform a post is on, never a customer. Found on the first good run: "Instagram" → @instagram. */
+const PLATFORMS: ReadonlySet<string> = new Set(['instagram', 'facebook', 'whatsapp', 'threads', 'meta', 'creators', 'instagramforbusiness'])
 const HANDLE = /^[a-z0-9._]{3,30}$/
 
 /* CONSTANT. Nothing is interpolated, ever: the prompt cache needs an identical prefix. */
@@ -115,7 +117,7 @@ export function readNames(content: string, postText: string, publisher: { handle
   for (const item of list as { name?: unknown; handles?: unknown }[]) {
     const name = typeof item?.name === 'string' ? item.name.replace(/\s+/g, ' ').trim() : ''
     const key = squash(name)
-    if (key.length < 3 || name.length > 60 || seen.has(key) || !text.includes(key) || isOwnMark(name, publisher)) continue
+    if (key.length < 3 || name.length > 60 || seen.has(key) || !text.includes(key) || PLATFORMS.has(key) || isOwnMark(name, publisher)) continue
     seen.add(key)
     const handles = (Array.isArray(item.handles) ? item.handles : [])
       .filter((h): h is string => typeof h === 'string')
@@ -320,7 +322,7 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
       s.alreadyOurs += 1
       continue
     }
-    const tries = handlesToTry(a).filter((h) => !handlesHeld.has(h))
+    const tries = handlesToTry(a).filter((h) => !handlesHeld.has(h) && !PLATFORMS.has(h))
     if (tries.length === 0) continue
     searched.add(key)
     if (unclear.isCoolingOff(key)) {
@@ -390,7 +392,7 @@ export async function foundAccounts(now = new Date()): Promise<{ found: FoundAcc
     select: { at: true, detail: true },
   })
   return {
-    found: rows.flatMap((r) => parse<FoundAccount>(r.detail)).filter((f) => HANDLE.test(f.handle) && typeof f.name === 'string'),
+    found: rows.flatMap((r) => parse<FoundAccount>(r.detail)).filter((f) => HANDLE.test(f.handle) && !PLATFORMS.has(f.handle) && typeof f.name === 'string'),
     running: rows.some((r) => now.getTime() - r.at.getTime() < 24 * 3600_000),
   }
 }
