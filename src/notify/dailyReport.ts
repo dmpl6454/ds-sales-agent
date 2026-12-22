@@ -4,6 +4,8 @@ import { log, describeError } from '@/lib/logger'
 import { DELIVERED_STATUSES } from '@/lib/constants'
 import { istDateKey, istDayMonth, istDayStart } from '@/lib/time'
 import { sendMail } from '@/notify/smtp'
+import { buildReplyRates, ratesText } from '@/notify/replyRates'
+import { KIND_LABEL, REPLY_KINDS, sortReplies, type ReplyKind } from '@/notify/replySort'
 import { emailConfigured, sendTemplate, smtpConfig, templateParam, whatsappConfigured } from '@/notify/replyAlerts'
 
 /**
@@ -29,6 +31,7 @@ export interface ReplyLine {
   page: string
   text: string | null
   link: string | null
+  kind?: ReplyKind | null
 }
 
 export interface DailyReport {
@@ -57,6 +60,7 @@ export async function buildDailyReport(at: Date = new Date()): Promise<DailyRepo
     where: { repliedAt: { gte: from, lt: to } },
     orderBy: { repliedAt: 'asc' },
     select: {
+      id: true,
       pairId: true,
       replyText: true,
       threadUrl: true,
@@ -75,6 +79,7 @@ export async function buildDailyReport(at: Date = new Date()): Promise<DailyRepo
     set.add(o.renderedBody.trim())
     oursByPair.set(o.pairId, set)
   }
+  const kinds = await sortReplies(replyRows.map((r) => ({ attemptId: r.id, from: r.pair.target.handle, text: r.replyText })))
   const seen = new Set<string>()
   const replyLines: ReplyLine[] = []
   for (const r of replyRows) {
@@ -89,8 +94,12 @@ export async function buildDailyReport(at: Date = new Date()): Promise<DailyRepo
       page: r.pair.sender.handle,
       text: r.replyText,
       link: r.threadUrl,
+      kind: kinds.get(r.id) ?? null,
     })
   }
+  /* Buyers first, autoresponders last; an unsorted one sits with "other". */
+  const rank = (l: ReplyLine) => REPLY_KINDS.indexOf(l.kind ?? 'other')
+  replyLines.sort((a, b) => rank(a) - rank(b))
 
   const pages = new Map<string, { sent: number; replies: number }>()
   for (const r of sentRows) {
@@ -123,6 +132,14 @@ export async function buildDailyReport(at: Date = new Date()): Promise<DailyRepo
   }
 }
 
+function countKinds(replies: readonly ReplyLine[]): string[] {
+  return REPLY_KINDS.flatMap((k) => {
+    const n = replies.filter((r) => r.kind === k).length
+    const label = KIND_LABEL[k]
+    return n > 0 && label ? [`  ${label.charAt(0)}${label.slice(1).toLowerCase()}: ${n}`] : []
+  })
+}
+
 /** The email. PURE. */
 export function reportEmail(r: DailyReport): { subject: string; text: string } {
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -131,6 +148,7 @@ export function reportEmail(r: DailyReport): { subject: string; text: string } {
     '',
     `Messages sent:  ${r.sent}`,
     `Replies found:  ${r.replies}`,
+    ...countKinds(r.replyLines),
     '',
   ]
   if (r.perPage.length > 0) {
@@ -145,7 +163,8 @@ export function reportEmail(r: DailyReport): { subject: string; text: string } {
         ? `${x.targetName.trim()} (@${x.target})`
         : `@${x.target}`
       const said = x.text && x.text.trim() !== '' ? `"${templateParam(x.text, 200)}"` : '(no text — a photo, voice note or sticker)'
-      lines.push(`  ${who} to @${x.page}: ${said}`)
+      const label = x.kind ? KIND_LABEL[x.kind] : null
+      lines.push(`  ${label ? `[${label}] ` : ''}${who} to @${x.page}: ${said}`)
       lines.push(`    ${x.link ?? `https://www.instagram.com/${x.target}/`}`)
     }
     lines.push('')
@@ -165,12 +184,12 @@ export interface ReportSendResult {
 }
 
 /** Send one report on every configured channel. Writes nothing. */
-export async function sendDailyReport(r: DailyReport): Promise<ReportSendResult> {
+export async function sendDailyReport(r: DailyReport, weekly: string | null = null): Promise<ReportSendResult> {
   const result: ReportSendResult = { email: 'off', whatsapp: 'off' }
   if (emailConfigured()) {
     const { subject, text } = reportEmail(r)
     try {
-      await sendMail(smtpConfig(), { to: env.EMAIL_ALERT_TO, subject, text })
+      await sendMail(smtpConfig(), { to: env.EMAIL_ALERT_TO, subject, text: weekly ? `${text}\n\n\n${weekly}` : text })
       result.email = 'sent'
     } catch (err) {
       result.email = describeError(err)
@@ -201,7 +220,15 @@ export async function dailyReportPass(now: Date = new Date()): Promise<void> {
   const row = await prisma.setting.findUnique({ where: { key: DAILY_REPORT_CURSOR_KEY } })
   if (row?.value === JSON.stringify(day)) return
   const report = await buildDailyReport(now)
-  const res = await sendDailyReport(report)
+  /* Sundays carry the reply rates too. They must never cost the report itself. */
+  let weekly: string | null = null
+  if (new Date(`${day}T12:00:00Z`).getUTCDay() === 0) {
+    weekly = await buildReplyRates(30, now).then(ratesText).catch((err) => {
+      log.warn('reply rates left out of the daily report', { error: describeError(err) })
+      return null
+    })
+  }
+  const res = await sendDailyReport(report, weekly)
   const ok = res.email === 'sent' || res.whatsapp === 'sent'
   if (ok) {
     await prisma.setting.upsert({

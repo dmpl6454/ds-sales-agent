@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { env } from '@/lib/env'
 import { log, describeError } from '@/lib/logger'
 import { sendMail } from '@/notify/smtp'
+import { KIND_LABEL, sortReplies, type ReplyKind } from '@/notify/replySort'
 
 /**
  * WHATSAPP ALERTS FOR INSTAGRAM REPLIES (10 Dec 2026, Sudhanshu: "get messages on whatsapp
@@ -60,8 +61,10 @@ export function alertEmail(r: ReplyForAlert, at: Date | null = null): { subject:
   const when = at
     ? `${at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} IST`
     : null
+  const label = r.kind ? KIND_LABEL[r.kind] : null
   const text = [
     `New reply on Instagram.`,
+    label ? `Looks like: ${label}` : null,
     '',
     `From:    ${who}`,
     `To page: ${page}`,
@@ -75,7 +78,7 @@ export function alertEmail(r: ReplyForAlert, at: Date | null = null): { subject:
   ]
     .filter((l): l is string => l !== null)
     .join('\n')
-  return { subject: `Instagram reply: ${who} → ${page}`, text }
+  return { subject: `${label ? `[${label}] ` : ''}Instagram reply: ${who} → ${page}`, text }
 }
 
 export function smtpConfig() {
@@ -111,6 +114,8 @@ export interface ReplyForAlert {
   senderHandle: string
   replyText: string | null
   threadUrl: string | null
+  /** What the reply looks like (replySort.ts); absent when it could not be sorted. */
+  kind?: ReplyKind | null
 }
 
 /** The four template values, in order. PURE. */
@@ -119,8 +124,9 @@ export function alertParams(r: ReplyForAlert): [string, string, string, string] 
     ? `${r.targetName.trim()} (@${r.targetHandle})`
     : `@${r.targetHandle}`
   const said = r.replyText && r.replyText.trim() !== '' ? r.replyText : '(no text — a photo, voice note or sticker)'
+  const label = r.kind ? KIND_LABEL[r.kind] : null
   const link = r.threadUrl ?? `https://www.instagram.com/${r.targetHandle}/`
-  return [templateParam(name, 120), templateParam(`@${r.senderHandle}`, 60), templateParam(said), templateParam(link, 300)]
+  return [templateParam(name, 120), templateParam(`@${r.senderHandle}`, 60), templateParam(label ? `[${label}] ${said}` : said), templateParam(link, 300)]
 }
 
 export async function sendTemplate(
@@ -239,6 +245,8 @@ export async function replyAlertPass(now = new Date()): Promise<ReplyAlertPassRe
     oursByPair.set(o.pairId, set)
   }
 
+  const kinds = await sortReplies(replies.map((r) => ({ attemptId: r.id, from: r.pair.target.handle, text: r.replyText })))
+
   let sent = 0
   const seen = new Set<string>()
   for (const r of replies) {
@@ -252,6 +260,7 @@ export async function replyAlertPass(now = new Date()): Promise<ReplyAlertPassRe
         senderHandle: r.pair.sender.handle,
         replyText: r.replyText,
         threadUrl: r.threadUrl,
+        kind: kinds.get(r.id) ?? null,
       }, r.repliedAt)
       if (!res.ok) {
         lastFailureAt = Date.now()
