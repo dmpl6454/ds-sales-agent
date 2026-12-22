@@ -159,12 +159,12 @@ describe('assessBreaker — a person can stop it, and that outranks everything i
 })
 
 describe('withinActiveHours', () => {
-  it('is 06:00-23:00 IST in production since 2026-12-02 — nothing unattended overnight', () => {
-    // Sudhanshu: "dont any midnight message always start at 6am to 11pm". This asserts the
-    // production default, so going back to 24/7 is a deliberate edit here.
-    expect(ACTIVE_FROM_HOUR).toBe(6)
+  it('is 12:00-23:00 IST in production since 2026-12-22 — nothing unattended overnight or in the morning', () => {
+    // Sudhanshu: "change sending hours to 12 noon to 11 pm" (morning sends drew 1.0% replies
+    // against 4.1% at other hours). This asserts the production default, so going back to 24/7 is a deliberate edit here.
+    expect(ACTIVE_FROM_HOUR).toBe(12)
     expect(ACTIVE_TO_HOUR).toBe(23)
-    for (let h = 0; h < 24; h++) expect(withinActiveHours(h)).toBe(h >= 6 && h < 23)
+    for (let h = 0; h < 24; h++) expect(withinActiveHours(h)).toBe(h >= 12 && h < 23)
   })
 
   it('STILL ENFORCES a window when one is passed explicitly — the mechanism is intact', () => {
@@ -247,13 +247,13 @@ describe('decideDispatch', () => {
     expect(v.detail).toContain('04:xx')
   })
 
-  it('holds at 4am and at 23:00 in production, sends at 6am and 22:00 (06:00-23:00 IST since 2 Dec)', () => {
-    for (const h of [4, 23, 5]) {
+  it('holds at 4am, 11am and 23:00 in production, sends at noon and 22:00 (12:00-23:00 IST since 22 Dec)', () => {
+    for (const h of [4, 23, 11]) {
       const v = decideDispatch({ ...ok, istHour: h })
       if (v.action !== 'hold') throw new Error(`expected a hold at ${h}`)
       expect(v.reason).toBe('outside-active-hours')
     }
-    expect(decideDispatch({ ...ok, istHour: 6 })).toEqual({ action: 'send' })
+    expect(decideDispatch({ ...ok, istHour: 12 })).toEqual({ action: 'send' })
     expect(decideDispatch({ ...ok, istHour: 22 })).toEqual({ action: 'send' })
   })
 

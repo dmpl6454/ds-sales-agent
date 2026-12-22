@@ -60,8 +60,15 @@
  * 06:00 to 22:59 IST and none overnight. A person pressing Send on the dashboard is not held by
  * it, as before. Each page's daily allowance (`senderMaxPerDay`) still resets at IST midnight,
  * so a page's first sends of the day now land from 06:00. Back to 24/7: make the two equal.
+ *
+ * ── 12:00-23:00 SINCE 2026-12-22, Sudhanshu ("change sending hours to 12 noon to 11 pm") ──
+ *
+ * MEASURED over 60 days with `pnpm ig:reply-rates`: 701 messages sent 06:00-11:59 drew 7 real
+ * replies (1.0%), against 46 of 1,132 (4.1%) at every other hour. Not a controlled comparison:
+ * mornings carried most of the queue flush, so type and page of message differ too. Compare again
+ * after two weeks. Replies are still READ all day; only sending waits for noon. Undo: 6.
  */
-export const ACTIVE_FROM_HOUR: number = 6
+export const ACTIVE_FROM_HOUR: number = 12
 export const ACTIVE_TO_HOUR: number = 23
 
 /**

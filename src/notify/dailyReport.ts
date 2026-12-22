@@ -12,7 +12,7 @@ import { emailConfigured, sendTemplate, smtpConfig, templateParam, whatsappConfi
  * THE DAILY REPORT (22 Dec 2026, Sudhanshu: "generate everyday report of how many message sent
  * and how many replied").
  *
- * Sent at 23:05 IST — after the 06:00–23:00 sending window closes, so the day's figure is final —
+ * Sent at 23:05 IST — after the 12:00–23:00 sending window closes, so the day's figure is final —
  * by email to EMAIL_ALERT_TO, and by WhatsApp to WHATSAPP_ALERT_TO when a second approved template
  * (WHATSAPP_REPORT_TEMPLATE) exists. `Setting.dailyReportSentFor` holds the last IST day reported,
  * so a restart never sends one day twice.
