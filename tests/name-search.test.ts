@@ -90,9 +90,9 @@ describe('Meta’s answer about one account', () => {
     expect(await readOfficialAccount('real')).toMatchObject({ kind: 'found', name: 'Real', followers: 9, usagePct: 5 })
     expect((await readOfficialAccount('ghost')).kind).toBe('none')
     answer = () => ({ status: 500, body: { error: { code: 1, message: 'broken secret-token' } } })
-    expect(await readOfficialAccount('real')).toMatchObject({ kind: 'stop', why: expect.not.stringContaining('secret-token') })
+    expect(await readOfficialAccount('real')).toMatchObject({ kind: 'unclear', why: expect.not.stringContaining('secret-token') })
     answer = () => ({ status: 200, body: { business_discovery: { username: 'other', name: 'Real' } } })
-    expect((await readOfficialAccount('real')).kind).toBe('stop')
+    expect((await readOfficialAccount('real')).kind).toBe('unclear')
   })
   it('a rate limit pauses the path', async () => {
     online([])
@@ -102,6 +102,15 @@ describe('Meta’s answer about one account', () => {
     asked = []
     await readOfficialAccount('real')
     expect(asked).toEqual([])
+  })
+  it('an error about one handle never pauses the read detection uses; a cut-off 429 does', async () => {
+    online([])
+    answer = () => ({ status: 400, body: { error: { code: 10, message: 'no permission' } } })
+    expect((await readOfficialAccount('real')).kind).toBe('unclear')
+    expect(graphCooldown().open).toBe(true)
+    setIgTransportForTests(async () => { throw Object.assign(new Error('socket hang up'), { answerStatus: 429 }) })
+    expect((await readOfficialAccount('real')).kind).toBe('stop')
+    expect(graphCooldown().open).toBe(false)
   })
   it('reads both of Meta’s usage headers', () => {
     expect(graphUsagePct(['{"call_count":12,"total_time":31}', '{"9":[{"type":"instagram","call_count":44,"estimated_time_to_regain_access":90}]}', null, 'x'])).toBe(44)
@@ -146,6 +155,45 @@ describe('a pass', () => {
     expect(await nameSearchPass()).toMatchObject({ namesSearched: 0, namesWaiting: 1, calls: 1, stopped: expect.stringMatching(/60%/) })
     expect(await prisma.auditLog.count({ where: { action: 'name.searched' } })).toBe(0)
   })
+  it('one handle with no usable answer does not hold up the next name, now or next pass', async () => {
+    await post('1', 'Badco Foods and Lenskart')
+    accounts.set('lenskart', { name: 'Lenskart', followers: 2_000_000 })
+    online([{ name: 'Badco Foods', handles: ['badco'] }, { name: 'Lenskart', handles: ['lenskart'] }])
+    answer = (h) => (h === 'badco' ? { status: 500, body: { error: { code: 1, message: 'x' } } } : null)
+    expect((await nameSearchPass()).found).toMatchObject([{ handle: 'lenskart' }])
+    asked = []
+    await nameSearchPass()
+    expect(asked).toEqual([])
+  })
+  it('a post the model refuses does not hold up the others', async () => {
+    for (let i = 0; i < 7; i++) await post(String(i), i === 0 ? 'refuse me' : 'Lenskart sale')
+    online([])
+    const good = globalThis.fetch
+    let calls = 0
+    vi.stubGlobal('fetch', async (u: string, init: { body: string }) => {
+      calls += 1
+      return init.body.includes('refuse me') ? new Response('', { status: 400 }) : good(u, init)
+    })
+    expect((await nameSearchPass()).postsRead).toBe(6)
+    calls = 0
+    await nameSearchPass()
+    expect(calls).toBe(0)
+  })
+  it('keeps an answer that was complete when the allowance ran low', async () => {
+    await post('1', 'Lenskart sale')
+    accounts.set('lenskart', { name: 'Lenskart', followers: 2_000_000 })
+    online([{ name: 'Lenskart', handles: ['lenskart'] }])
+    usage = 60
+    expect(await nameSearchPass()).toMatchObject({ namesSearched: 1, stopped: expect.stringMatching(/60%/) })
+  })
+  it('a guess at another company we hold does not mean we hold this one', async () => {
+    await seedTarget(prisma, { handle: 'zeemusiccompany', displayName: 'Zee Music Company' })
+    await post('1', 'Zee Studios presents')
+    accounts.set('zeestudiosofficial', { name: 'Zee Studios', followers: 3_000_000 })
+    online([{ name: 'Zee Studios', handles: ['zeemusiccompany', 'zeestudiosofficial'] }])
+    expect((await nameSearchPass()).found).toMatchObject([{ handle: 'zeestudiosofficial' }])
+    expect(asked).toEqual(['zeestudiosofficial'])
+  })
   it('stays inside its request limit', async () => {
     for (let i = 0; i < 6; i++) await post(String(i), 'Alpha Foods, Bravo Foods, Carol Foods, Delta Foods')
     online(['Alpha', 'Bravo', 'Carol', 'Delta'].map((n) => ({ name: `${n} Foods`, handles: [] })))
@@ -173,6 +221,20 @@ describe('the Mac', () => {
     enrich.mockResolvedValue({ reachable: true, isVerified: true, fullName: 'Lenskart', followers: null, status: null, reason: null })
     expect((await run()).created).toBe(1)
     expect(await prisma.targetAccount.findUnique({ where: { handle: 'lenskart' } })).toMatchObject({ role: 'PROSPECT', isVerified: true, discoveredFromCampaignId: '1', followerCount: 2_000_000 })
+  })
+  it('adds ONE account per name, however many carry it with a blue tick', async () => {
+    await post('1', 'New song from Tips Music')
+    accounts.set('tipsmusic', { name: 'Tips Music', followers: 9_000 }).set('tipsmusicindia', { name: 'Tips Music India', followers: 5_000 })
+    online([{ name: 'Tips Music', handles: [] }])
+    expect((await nameSearchPass()).found).toHaveLength(2)
+    enrich.mockImplementation(async (h: string) => ({ reachable: true, isVerified: true, fullName: accounts.get(h)?.name ?? 'Tips Music India Pvt', followers: null, status: null, reason: null }))
+    expect((await run()).created).toBe(1)
+    expect((await run()).created).toBe(0)
+  })
+  it('a post since called ordinary brings nobody', async () => {
+    await found()
+    await prisma.detectedCampaign.update({ where: { id: '1' }, data: { verdict: 'ORGANIC' } })
+    expect(await run()).toMatchObject({ looked: 0, created: 0 })
   })
   it('no blue tick: not added, and remembered', async () => {
     await found()

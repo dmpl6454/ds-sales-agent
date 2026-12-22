@@ -353,8 +353,13 @@ export async function discoverOfficialPages(
   /* FIRST, the accounts the server already found by name: they exist and carry the name, so the badge
      is the only question left. Same bar, same creator, same budget as a guess. */
   const { found, running } = await foundAccounts()
+  const paid = new Set(posts.map((p) => p.id))
+  const held = new Set(targets.map((t) => t.handle.toLowerCase()))
+  /* One account per name, across passes: two can carry it, and the badge does not say which is ours. */
+  const settled = new Set(found.filter((f) => held.has(f.handle)).map((f) => f.name.toLowerCase()))
   for (const f of found) {
-    if (known.has(f.handle)) continue
+    /* A post somebody has since called ordinary brings nobody, as on the guess path below. */
+    if (!paid.has(f.campaignId) || known.has(f.handle) || settled.has(f.name.toLowerCase())) continue
     if (unreachable.isCoolingOff(f.handle) || rejected.isCoolingOff(f.handle)) {
       out.coolingOff += 1
       continue
@@ -378,6 +383,7 @@ export async function discoverOfficialPages(
     const dup = duplicatesExistingProspect(fullName, f.handle, liveProspects)
     if (dup !== null || !isOfficialMatch({ brandName: f.name, fullName, isVerified: e.isVerified })) {
       rejected.note(f.handle)
+      if (dup !== null) settled.add(f.name.toLowerCase())
       /* As the badge door records it: a page seen WITHOUT the tick is not read again every day. */
       if (e.isVerified === false && !dryRun) {
         const seen = { isVerified: false, displayName: fullName ?? undefined, followers: e.followers ?? f.followers ?? undefined }
@@ -386,6 +392,8 @@ export async function discoverOfficialPages(
       out.needsHuman.push(`"${f.name}" → @${f.handle} (${fullName ?? '—'}, ${dup !== null ? `we already have @${dup} under that name` : `verified=${e.isVerified ?? '?'}`})`)
       continue
     }
+    settled.add(f.name.toLowerCase())
+    liveProspects.push({ handle: f.handle, displayName: fullName ?? f.name, role: 'PROSPECT', optedOut: false })
     if (dryRun) {
       out.created += 1
       continue
@@ -403,6 +411,7 @@ export async function discoverOfficialPages(
   const guessLimit = running ? Math.min(maxLookups, out.looked + GUESSES_BESIDE_NAME_SEARCH) : maxLookups
 
   outer: for (const [name, info] of ordered) {
+    if (settled.has(name)) continue
     for (const candidate of candidateHandlesFor(name)) {
       if (known.has(candidate)) continue
       /* Did not answer last time, or answered and was not this brand's official page. Either

@@ -483,7 +483,9 @@ export type OfficialAccount =
   | { kind: 'found'; handle: string; name: string | null; followers: number | null; usagePct: number }
   /** No Business/Creator account by that name — or a personal one, which this API never shows. */
   | { kind: 'none'; usagePct: number }
-  /** No answer about the account: a timeout, a pause, a changed shape. Never "does not exist". */
+  /** An answer about THIS handle that settles nothing. Never "does not exist", and no reason to stop. */
+  | { kind: 'unclear'; why: string; usagePct: number }
+  /** About this host: paused, not configured, no answer at all, a rate limit, a dead token. */
   | { kind: 'stop'; why: string }
 
 /** PURE. The highest share of Meta's allowance any usage header reports, 0 when none does. */
@@ -520,24 +522,33 @@ export async function readOfficialAccount(handle: string): Promise<OfficialAccou
       timeoutMs: GRAPH_REQUEST_TIMEOUT_MS,
     })
   } catch (err) {
-    return { kind: 'stop', why: scrub(describe(err), cfg.token) ?? 'no answer' }
+    const why = scrub(describe(err), cfg.token) ?? 'no answer'
+    const cut = cutAnswer(err, why)
+    if (!cut) return { kind: 'stop', why }
+    res = cut
   }
   const usagePct = graphUsagePct(['x-app-usage', 'x-business-use-case-usage'].map((h) => res.header?.(h) ?? null))
   let json: unknown
   try {
     json = JSON.parse(await res.text()) as unknown
   } catch {
-    return { kind: 'stop', why: `HTTP ${res.status}, not JSON` }
+    if (res.ok) return { kind: 'unclear', why: 'not JSON', usagePct }
   }
   const o = json && typeof json === 'object' ? (json as Record<string, unknown>) : {}
   if (!res.ok || 'error' in o) {
     const v = classifyGraphError(res.status, json)
-    pauseFor(v)
-    return v.kind === 'graph-not-professional' ? { kind: 'none', usagePct } : { kind: 'stop', why: scrub(v.message, cfg.token) ?? `HTTP ${res.status}` }
+    if (v.kind === 'graph-not-professional') return { kind: 'none', usagePct }
+    const why = scrub(v.message, cfg.token) ?? `HTTP ${res.status}`
+    /* Only what is true of every handle may pause the path DETECTION reads through. Anything else is
+       left for detection's own read to judge. The pause is recorded, so the dashboard can name it. */
+    if (v.kind !== 'graph-rate-limit' && v.kind !== 'graph-token') return { kind: 'unclear', why, usagePct }
+    const until = pauseFor(v)
+    note(handle, { kind: v.kind, status: res.status, contentType: res.contentType ?? null, head: why, items: null, until: until?.toISOString() ?? null })
+    return { kind: 'stop', why }
   }
   const bd = o.business_discovery as Record<string, unknown> | undefined
   if (!bd || typeof bd.username !== 'string' || bd.username.toLowerCase() !== handle.toLowerCase()) {
-    return { kind: 'stop', why: 'the answer does not describe the account asked for' }
+    return { kind: 'unclear', why: 'the answer does not describe the account asked for', usagePct }
   }
   return { kind: 'found', handle: handle.toLowerCase(), name: str(bd.name), followers: count(bd.followers_count), usagePct }
 }

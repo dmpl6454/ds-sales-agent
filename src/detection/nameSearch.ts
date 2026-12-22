@@ -7,6 +7,7 @@ import { recordModelCall } from '@/lib/modelCall'
 import { brandCandidatesFor, excludedHandles } from './brandCandidates'
 import { nameMatches } from './officialHandle'
 import { isOwnMark } from './ownMarks'
+import { createFailureMemory } from './lookupCooldown'
 import { graphConfigured, graphCooldown, readOfficialAccount } from './graphFeed'
 
 /**
@@ -125,8 +126,13 @@ export function handlesToTry(a: NamedAccount): string[] {
 }
 
 let restUntil = 0
+/** A post or a name that got no usable answer sits out a day, or it would hold the front of every pass. */
+const unreadable = createFailureMemory(undefined, { maxEntries: 5_000 })
+const unclear = createFailureMemory(undefined, { maxEntries: 5_000 })
 export function resetNameSearchForTests(): void {
   restUntil = 0
+  unreadable.reset()
+  unclear.reset()
 }
 
 interface Post {
@@ -146,6 +152,8 @@ async function readPost(p: Post): Promise<NamedAccount[] | null> {
   const brands = readStringArray(p.brands)
   let names: NamedAccount[] | null = null
   let error: string | undefined
+  /** A refusal of this one post, or an answer we cannot read, says nothing about the next post. */
+  let aboutThisPost = false
   try {
     const res = await fetch(API_URL, {
       method: 'POST',
@@ -171,7 +179,10 @@ async function readPost(p: Post): Promise<NamedAccount[] | null> {
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok) {
+      aboutThisPost = res.status === 400 || res.status === 422
+      throw new Error(`HTTP ${res.status}`)
+    }
     const json = (await res.json()) as {
       choices?: { message?: { content?: string } }[]
       usage?: { prompt_cache_hit_tokens?: number; prompt_cache_miss_tokens?: number; completion_tokens?: number }
@@ -180,10 +191,14 @@ async function readPost(p: Post): Promise<NamedAccount[] | null> {
     usage.inputTokens = json.usage?.prompt_cache_miss_tokens ?? 0
     usage.outputTokens = json.usage?.completion_tokens ?? 0
     names = readNames(json.choices?.[0]?.message?.content ?? '', [p.caption, p.frameText ?? '', ...brands].join(' '), p.target)
-    if (!names) error = 'unreadable answer'
+    if (!names) {
+      error = 'unreadable answer'
+      unreadable.note(p.id)
+    }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e)
-    restUntil = Date.now() + REST_AFTER_FAILURE_MS
+    if (aboutThisPost) unreadable.note(p.id)
+    else restUntil = Date.now() + REST_AFTER_FAILURE_MS
     log.warn('name search could not read a post — asked again later', { shortcode: p.shortcode, error })
   }
   void recordModelCall({ purpose: 'resolve', model: MODEL, subject: p.shortcode, ms: Date.now() - startedAt, ok: names !== null, error, ...usage })
@@ -250,7 +265,7 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
   })
   const named = new Map(readRows.map((r) => [r.entity, parse<NamedAccount>(r.detail)]))
   const unread = posts.filter((p) => !named.has(postEntity(p.id)))
-  const batch = unread.slice(0, maxPosts)
+  const batch = unread.filter((p) => !unreadable.isCoolingOff(p.id)).slice(0, maxPosts)
   for (let i = 0; i < batch.length; i += 5) {
     await Promise.all(
       batch.slice(i, i + 5).map(async (p) => {
@@ -277,41 +292,66 @@ export async function nameSearchPass(opts: { posts?: number; calls?: number } = 
   /* Every row, retired ones too: a company somebody retired must not come back under its name. */
   const handlesHeld = new Set([...targets.map((t) => t.handle.toLowerCase()), ...excluded])
   const namesHeld = new Set(targets.flatMap((t) => [squash(t.displayName), squash(t.handle)]))
+  const nameOf = new Map(targets.map((t) => [t.handle.toLowerCase(), t.displayName]))
+  /* A suggested handle is a guess: holding it means we hold THIS company only if that row carries the name. */
+  const holds = (a: NamedAccount): boolean =>
+    namesHeld.has(squash(a.name)) ||
+    a.handles.some((h) => nameOf.has(h) && (nameMatches(a.name, nameOf.get(h)!) || squash(h).startsWith(squash(a.name))))
+  let silent = 0
 
   for (const p of posts) {
     for (const a of named.get(postEntity(p.id)) ?? []) {
       const key = nameEntity(a.name)
       if (searched.has(key)) continue
-      searched.add(key)
-      if (namesHeld.has(squash(a.name)) || a.handles.some((h) => handlesHeld.has(h))) {
+      if (holds(a)) {
+        searched.add(key)
         s.alreadyOurs += 1
         continue
       }
-      const tries = handlesToTry(a)
+      const tries = handlesToTry(a).filter((h) => !handlesHeld.has(h))
+      if (tries.length === 0) continue
+      searched.add(key)
+      if (unclear.isCoolingOff(key)) {
+        s.namesWaiting += 1
+        continue
+      }
       if (s.stopped === null && s.calls + tries.length > maxCalls) s.stopped = 'this pass’s limit'
       if (s.stopped !== null) {
         s.namesWaiting += 1
         continue
       }
       const hits: FoundAccount[] = []
-      for (const handle of tries) {
+      /* An answer is stored only when every handle that mattered was answered. */
+      let complete = true
+      for (const [n, handle] of tries.entries()) {
         const r = await readOfficialAccount(handle)
         s.calls += 1
         if (r.kind === 'stop') {
-          s.stopped = r.why
+          complete = false
+          /* One silence may be this handle's; two in a row are the network's, and a pause is final. */
+          silent += 1
+          if (silent >= 2 || !graphCooldown().open) s.stopped = r.why
+          else unclear.note(key)
           break
         }
-        if (r.kind === 'found' && nameMatches(a.name, r.name) && (r.followers ?? 0) >= MIN_FOLLOWERS && !handlesHeld.has(r.handle)) {
+        silent = 0
+        if (r.kind === 'unclear') complete = false
+        if (r.kind === 'found' && nameMatches(a.name, r.name) && (r.followers ?? 0) >= MIN_FOLLOWERS) {
           hits.push({ name: a.name, handle: r.handle, accountName: r.name, followers: r.followers, campaignId: p.id, shortcode: p.shortcode })
+          if ((r.followers ?? 0) >= CLEARLY_THEM) {
+            complete = true
+            if (r.usagePct >= MAX_USAGE_PCT) s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
+            break
+          }
         }
-        if ((hits.at(-1)?.followers ?? 0) >= CLEARLY_THEM) break
         if (r.usagePct >= MAX_USAGE_PCT) {
           s.stopped = `Meta's allowance is ${Math.round(r.usagePct)}% used`
+          if (n < tries.length - 1) complete = false
           break
         }
       }
-      /* Cut short: not an answer, so nothing is stored and the name is asked again. */
-      if (s.stopped !== null) {
+      if (!complete) {
+        if (s.stopped === null) unclear.note(key)
         s.namesWaiting += 1
         continue
       }
