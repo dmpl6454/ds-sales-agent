@@ -99,6 +99,7 @@ async function main(): Promise<void> {
     wanted.push(p)
   }
   let held = 0
+  let politicians = 0
   let unchecked = 0
   const budget = { calls: Number.POSITIVE_INFINITY }
   const about = new Map<string, ReadonlySet<string>>()
@@ -107,6 +108,7 @@ async function main(): Promise<void> {
       wanted.slice(i, i + 8).map(async (p) => {
         const c = await checkRecipient(p.target, budget)
         if (c.state === 'ok') about.set(p.targetId, c.about)
+        else if (c.politician) politicians += 1
         else if (c.state === 'held') held += 1
         else unchecked += 1
       }),
@@ -149,6 +151,7 @@ async function main(): Promise<void> {
   for (const e of examples) console.log(`@${e.from} → @${e.to}${e.source}\n${e.post}MESSAGE: ${e.body}\n`)
   console.log(
     `Of the ${wanted.length} newest companies a page has not written to:\n` +
+      `  ${politicians} get NO message: a politician or government account\n` +
       `  ${held} get NO message: not part of what the post promotes (list: pnpm ig:cross-check)\n` +
       (unchecked > 0 ? `  ${unchecked} get no message yet: the check did not answer\n` : '') +
       `  ${theirs.length} would hear about their own campaign\n` +

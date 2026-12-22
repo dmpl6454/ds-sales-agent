@@ -5,22 +5,30 @@
  *
  *   --all              also list everyone it WILL write to
  *   --allow <handle>   write to this one whatever the check says
+ *   --not-a-politician <handle>   correct the politician check for this one
  */
 import { prisma } from '@/lib/db'
 import { DELIVERED_STATUSES } from '@/lib/constants'
-import { allowRecipient, checkRecipient, type RecipientCheck } from '@/outreach/recipientCheck'
+import { allowRecipient, checkRecipient, notAPolitician, type RecipientCheck } from '@/outreach/recipientCheck'
 
 const AT_ONCE = 8
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
-  const i = args.indexOf('--allow')
-  if (i >= 0) {
+  for (const flag of ['--allow', '--not-a-politician'] as const) {
+    const i = args.indexOf(flag)
+    if (i < 0) continue
     const handle = (args[i + 1] ?? '').trim().replace(/^@/, '').toLowerCase()
     const target = await prisma.targetAccount.findUnique({ where: { handle }, select: { role: true } })
     if (target?.role !== 'PROSPECT') throw new Error(`"${handle}" is not a company or person we message`)
-    await allowRecipient(handle, `cli:${process.env.OPERATOR_NAME ?? 'operator'}`)
-    console.log(`@${handle} may be written to now. Every other rule still applies.`)
+    const actor = `cli:${process.env.OPERATOR_NAME ?? 'operator'}`
+    if (flag === '--allow') {
+      await allowRecipient(handle, actor)
+      console.log(`@${handle} is allowed whatever their posts say. Every other rule, politicians included, still applies.`)
+    } else {
+      await notAPolitician(handle, actor)
+      console.log(`@${handle} is recorded as not a politician. Every other rule still applies.`)
+    }
     return
   }
   if (!process.env.DEEPSEEK_API_KEY) throw new Error('No DEEPSEEK_API_KEY on this machine — run this on the server')
@@ -54,11 +62,17 @@ async function main(): Promise<void> {
     for (const r of of('ok')) console.log(`  @${r.handle} (${r.name})`)
     console.log('')
   }
-  console.log('WILL NOT BE WRITTEN TO')
-  for (const r of of('held')) console.log(`  @${r.handle} (${r.name}): ${r.check.detail}`)
+  const politicians = of('held').filter((r) => r.check.politician)
+  console.log(`POLITICIANS AND GOVERNMENT, NEVER WRITTEN TO (${politicians.length})`)
+  for (const r of politicians) console.log(`  @${r.handle} (${r.name}): ${r.check.detail}`)
+  if (politicians.length > 0) {
+    console.log(`To stop hand-sent messages to them as well: pnpm ig:retire-target ${politicians.map((r) => r.handle).join(' ')} --reason "politician" --run`)
+  }
+  console.log('\nWILL NOT BE WRITTEN TO')
+  for (const r of of('held').filter((x) => !x.check.politician)) console.log(`  @${r.handle} (${r.name}): ${r.check.detail}`)
   console.log(
     `\n${of('ok').length} will be written to · ${of('held').length} will not · ${of('unchecked').length} not answered yet\n` +
-      'Wrong about one? pnpm ig:cross-check --allow <handle>',
+      'Wrong about one? pnpm ig:cross-check --allow <handle>, or --not-a-politician <handle>',
   )
 }
 

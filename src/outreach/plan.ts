@@ -973,7 +973,7 @@ export async function runOutreach(): Promise<PlanSummary> {
         outcomes.push({
           pairKey,
           eligible: false,
-          skipReason: check.state === 'held' ? 'not-part-of-the-promotion' : 'recipient-not-checked-yet',
+          skipReason: check.politician ? 'recipient-is-a-politician' : check.state === 'held' ? 'not-part-of-the-promotion' : 'recipient-not-checked-yet',
           skipDetail: check.detail,
         })
         continue

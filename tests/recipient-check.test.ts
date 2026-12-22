@@ -17,21 +17,22 @@ process.env.DETECTION_CUTOFF = ''
 const db = await openOutreachDb('recipient-check')
 const { prisma } = await import('@/lib/db')
 const { runOutreach } = await import('@/outreach/plan')
-const { allowRecipient, checkRecipient, readAnswer, resetCheckRestForTests } = await import('@/outreach/recipientCheck')
+const { allowRecipient, checkRecipient, notAPolitician, readAnswer, resetCheckRestForTests } = await import('@/outreach/recipientCheck')
 const { introTemplateKey, personalise } = await import('@/outreach/introTokens')
 const { SINGLE_TEMPLATE_MIDDLE } = await import('@/outreach/fleetTemplate')
 
 const ago = (h: number) => new Date(Date.now() - h * 3600_000)
 let asked: { account: { handle: string }; caption: string }[] = []
 /** Stands in for the model. A null answer is a failed call. */
-function model(answer: (facts: { account: { handle: string }; caption: string }) => string | null) {
+function model(answer: (facts: { account: { handle: string }; caption: string }) => string | null, office: (handle: string) => string | null = () => 'no') {
   asked = []
   vi.stubEnv('DEEPSEEK_API_KEY', 'k')
   vi.stubGlobal('fetch', async (_u: string, init: { body: string }) => {
     const facts = JSON.parse(JSON.parse(init.body).messages[1].content)
     if (!facts.account) return new Response(JSON.stringify({ choices: [{ message: { content: '{"opening":""}' } }] }))
-    asked.push(facts)
-    const a = answer(facts)
+    const isOffice = 'seen_in' in facts
+    if (!isOffice) asked.push(facts)
+    const a = isOffice ? office(facts.account.handle) : answer(facts)
     if (a === null) return new Response('no credit', { status: 402 })
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ promotes: 'Haiwaan', part: 'podcast host', answer: a }) } }] }))
   })
@@ -141,6 +142,49 @@ describe('the planner', () => {
     expect(d.campaignId).toBeNull()
     await runOutreach()
     expect(await waiting()).toEqual(['beerbiceps', 'kvnprod'])
+  })
+})
+
+describe('politicians', () => {
+  const minister = (h: string) => (h === 'kvnprod' ? 'yes' : 'no')
+  it('are never written to, even when the post is theirs and a person allowed the post', async () => {
+    model(() => 'yes', minister)
+    await allowRecipient('kvnprod', 'cli:x')
+    const { outcomes } = await runOutreach()
+    expect(await waiting()).toEqual(['beerbiceps'])
+    expect(outcomes.find((o) => o.pairKey.includes('kvnprod'))).toMatchObject({ skipReason: 'recipient-is-a-politician' })
+  })
+  it('one we cannot settle, or could not ask about, is not written to either', async () => {
+    model(() => 'yes', () => 'unsure')
+    await runOutreach()
+    expect(await waiting()).toEqual([])
+    await prisma.auditLog.deleteMany()
+    model(() => 'yes', () => null)
+    await runOutreach()
+    expect(await waiting()).toEqual([])
+    expect(await prisma.auditLog.count({ where: { action: 'recipient.office' } })).toBe(0)
+  })
+  it('a draft already waiting is removed', async () => {
+    model(() => 'yes')
+    await runOutreach()
+    expect(await waiting()).toEqual(['beerbiceps', 'kvnprod'])
+    await prisma.auditLog.deleteMany({ where: { action: 'recipient.office' } })
+    model(() => 'yes', minister)
+    await runOutreach()
+    expect(await waiting()).toEqual(['beerbiceps'])
+  })
+  it('a wrong answer can be corrected', async () => {
+    model(() => 'yes', minister)
+    await runOutreach()
+    await notAPolitician('kvnprod', 'cli:x')
+    await runOutreach()
+    expect(await waiting()).toEqual(['beerbiceps', 'kvnprod'])
+  })
+  it('Instagram’s own category settles it without asking, posts or none', async () => {
+    const t = await seedTarget(prisma, { handle: 'mla', displayName: 'An MLA' })
+    await prisma.targetAccount.update({ where: { id: t.id }, data: { brandCategory: 'Politician' } })
+    model(() => 'yes', () => { throw new Error('asked') })
+    expect(await checkRecipient(await target('mla'), { calls: 9 })).toMatchObject({ state: 'held', politician: true })
   })
 })
 
