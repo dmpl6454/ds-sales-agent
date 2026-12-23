@@ -22,8 +22,8 @@ const db = await openOutreachDb('refresh-introductions')
 const { prisma } = await import('@/lib/db')
 const { getSettings } = await import('@/lib/settings')
 const { SINGLE_TEMPLATE_MIDDLE } = await import('@/outreach/fleetTemplate')
-const { personalise, NETWORK_LINE } = await import('@/outreach/introTokens')
-const { refreshPlainIntroductions } = await import('@/outreach/refreshIntroductions')
+const { personalise, introduceInFollowUp, AGENCY, NETWORK_LINE } = await import('@/outreach/introTokens')
+const { refreshPlainIntroductions, rewordWaitingFollowUps } = await import('@/outreach/refreshIntroductions')
 afterAll(() => db.close(prisma))
 
 const NOW = new Date('2026-12-23T09:00:00.000Z')
@@ -89,5 +89,34 @@ describe('refreshPlainIntroductions', () => {
     await prisma.setting.deleteMany({})
     await draft('brand')
     expect(await run()).toEqual({ rewritten: 0, left: 0 })
+  })
+})
+
+describe('follow-ups', () => {
+  const FROM = 'Hi,We saw {{post}} — we can put that same campaign in front of 300M+ views a day across our network. Happy to talk tomorrow if useful. +916000189766 - Kapil'
+  const POST = 'your Toxic placement on 30 Aug'
+
+  it('says who we are after the sentence about the post, once', () => {
+    const to = introduceInFollowUp(FROM)!
+    expect(to.startsWith('Hi,We saw {{post}} — ')).toBe(true)
+    expect(to).toContain(`network. We are ${AGENCY}, and we have more than 100 pages`)
+    expect(to.endsWith('Happy to talk tomorrow if useful. +916000189766 - Kapil')).toBe(true)
+    expect(to.split('{{post}}')).toHaveLength(2)
+    expect(introduceInFollowUp(to)).toBe(to)
+    expect(introduceInFollowUp('Hi,We saw {{post}} and would like to talk')).toBeNull()
+  })
+
+  it('rewords only waiting messages written from that text, keeping their post', async () => {
+    const id = await draft('brand', { touchNumber: 2, body: FROM.replace('{{post}}', POST) })
+    await draft('other', { touchNumber: 2, body: 'Hi, something a person wrote about a different matter.' })
+    const to = introduceInFollowUp(FROM)!
+    const args = { from: FROM, to, actor: 'x' }
+    expect(await rewordWaitingFollowUps({ ...args, run: false })).toBe(1)
+    expect((await rows('brand')).map((r) => r.id)).toEqual([id])
+    expect(await rewordWaitingFollowUps({ ...args, run: true })).toBe(1)
+    const [ready] = await rows('brand')
+    expect(ready).toMatchObject({ status: 'READY', touchNumber: 2, renderedBody: to.replace('{{post}}', POST) })
+    expect((await rows('other')).map((r) => r.status)).toEqual(['READY'])
+    expect(await rewordWaitingFollowUps({ ...args, run: true })).toBe(0)
   })
 })

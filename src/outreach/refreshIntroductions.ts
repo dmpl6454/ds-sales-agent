@@ -1,7 +1,9 @@
+import type { OutreachAttempt } from '@/generated/prisma/client'
 import { prisma } from '@/lib/db'
 import type { RuntimeSettings } from '@/lib/settings'
 import { composeIntroduction } from './compose'
 import { SINGLE_TEMPLATE_MIDDLE, defaultFleetBody, templateForSettings } from './fleetTemplate'
+import { FOLLOW_UP_POST_TOKEN, renderFollowUp } from './followUpTemplate'
 import { introTemplateFor } from './introTokens'
 import { checkRecipient, type CheckBudget } from './recipientCheck'
 import { readCategoryMemberships } from './categories'
@@ -10,6 +12,56 @@ import { categoriesFor } from './senderCategories'
 /** Each may cost one model call; the soonest to be sent go first and the rest wait a pass. */
 export const REFRESHES_PER_PASS = 60
 const AT_ONCE = 4
+
+/** Swap a waiting draft for one with new words. False when it left the queue first. */
+export async function replaceWaitingDraft(
+  a: OutreachAttempt,
+  next: { body: string; campaignId: string | null },
+  actor: string,
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.outreachAttempt.updateMany({
+      where: { id: a.id, status: 'READY', renderedBody: a.renderedBody },
+      data: { status: 'SKIPPED', error: 'replaced by newer wording' },
+    })
+    if (claimed.count === 0) return false
+    const row = await tx.outreachAttempt.create({
+      data: {
+        pairId: a.pairId,
+        senderId: a.senderId,
+        targetId: a.targetId,
+        campaignId: next.campaignId,
+        variantId: a.variantId,
+        touchNumber: a.touchNumber,
+        renderedBody: next.body,
+        status: 'READY',
+        queuedAt: a.queuedAt,
+        attempts: a.attempts,
+      },
+    })
+    await tx.auditLog.create({
+      data: { actor, action: 'attempt.reworded', entity: `OutreachAttempt:${row.id}`, detail: `replaces ${a.id}` },
+    })
+    return true
+  })
+}
+
+/** Waiting follow-ups written from `from`, reworded with `to`, about the same post. */
+export async function rewordWaitingFollowUps(args: { from: string; to: string; actor: string; run: boolean }): Promise<number> {
+  const parts = args.from.trim().split(FOLLOW_UP_POST_TOKEN)
+  if (parts.length !== 2) return 0
+  const [before, after] = parts as [string, string]
+  const waiting = await prisma.outreachAttempt.findMany({ where: { status: 'READY' } })
+  let done = 0
+  for (const a of waiting) {
+    const b = a.renderedBody.trim()
+    if (!b.startsWith(before) || !b.endsWith(after) || b.length <= before.length + after.length) continue
+    const body = renderFollowUp(args.to, b.slice(before.length, b.length - after.length))
+    if (body === b) continue
+    if (!args.run || (await replaceWaitingDraft(a, { body, campaignId: a.campaignId }, args.actor))) done += 1
+  }
+  return done
+}
 
 /**
  * REWRITE WAITING PLAIN INTRODUCTIONS IN THE PERSONALISED WORDING (Sudhanshu, 23 Dec: "why
@@ -83,31 +135,7 @@ export async function refreshPlainIntroductions(args: {
           now,
           about,
         })
-        return prisma.$transaction(async (tx) => {
-          const claimed = await tx.outreachAttempt.updateMany({
-            where: { id: a.id, status: 'READY', renderedBody: a.renderedBody },
-            data: { status: 'SKIPPED', error: 'replaced by the personalised wording' },
-          })
-          if (claimed.count === 0) return false
-          const next = await tx.outreachAttempt.create({
-            data: {
-              pairId: a.pairId,
-              senderId: a.senderId,
-              targetId: a.targetId,
-              campaignId: campaignId ?? a.campaignId,
-              variantId: a.variantId,
-              touchNumber: a.touchNumber,
-              renderedBody: body,
-              status: 'READY',
-              queuedAt: a.queuedAt,
-              attempts: a.attempts,
-            },
-          })
-          await tx.auditLog.create({
-            data: { actor: args.actor, action: 'attempt.reworded', entity: `OutreachAttempt:${next.id}`, detail: `replaces ${a.id}` },
-          })
-          return true
-        })
+        return replaceWaitingDraft(a, { body, campaignId: campaignId ?? a.campaignId }, args.actor)
       }),
     )
     rewritten += done.filter(Boolean).length

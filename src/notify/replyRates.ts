@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import { DELIVERED_STATUSES } from '@/lib/constants'
 import { istHourOfDay } from '@/lib/time'
-import { NETWORK_LINE } from '@/outreach/introTokens'
+import { statesNetworkSize } from '@/outreach/introTokens'
 import { REPLY_KINDS, sortReplies, type ReplyKind } from './replySort'
 
 /**
@@ -115,7 +115,7 @@ export async function buildReplyRates(days: number, now: Date = new Date()): Pro
   const kinds = await sortReplies(real.map((r) => ({ attemptId: r.id, from: r.pair.target.handle, text: r.replyText })))
 
   const messages = rows.map((r): SentMessage => {
-    const fresh = r.renderedBody.includes(NETWORK_LINE)
+    const fresh = statesNetworkSize(r.renderedBody)
     return {
       id: r.id,
       pairId: r.pairId,

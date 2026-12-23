@@ -138,6 +138,11 @@ export const AGENCY = 'Digital Sukoon'
 export const NETWORK_LINE =
   'We have more than 100 pages and accounts with a total audience of over 400 million across Facebook, Instagram, YouTube and Snapchat.'
 
+/** True of any text stating the network's size, whichever way the sentence opens. */
+export function statesNetworkSize(text: string): boolean {
+  return text.includes(NETWORK_LINE.slice('We '.length))
+}
+
 /**
  * The fleet's CURRENT message with a personal opening, our name, and the network's size after
  * its first sentence — the rest of their wording kept. Null when it does not open with "Hi,".
@@ -154,10 +159,24 @@ export function personalise(current: string): string | null {
     else size = NETWORK_LINE.replace(/^We/, `We are ${AGENCY}, and we`)
   }
   const first = /^[\s\S]*?[.!](?=\s)/.exec(rest)?.[0] ?? ''
-  const full = rest.includes(NETWORK_LINE)
+  const full = statesNetworkSize(rest)
     ? rest
     : [first, size, rest.slice(first.length).trim()].filter((x) => x !== '').join(' ')
   return `Hi {{name}}, {{opening}} ${full}`
+}
+
+/**
+ * The fleet's CURRENT follow-up with our name and the network's size after its first sentence,
+ * so the post still comes first. The same text when it already says so; null when there is no
+ * first sentence to put it after.
+ */
+export function introduceInFollowUp(current: string): string | null {
+  const text = current.trim()
+  if (statesNetworkSize(text)) return text
+  const first = /^[\s\S]*?[.!](?=\s)/.exec(text)?.[0]
+  if (!first) return null
+  const size = text.includes(AGENCY) ? NETWORK_LINE : NETWORK_LINE.replace(/^We/, `We are ${AGENCY}, and we`)
+  return `${first} ${size} ${text.slice(first.length).trim()}`
 }
 
 /**
