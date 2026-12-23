@@ -28,6 +28,7 @@ import { fleetRingOrder } from './rotation'
 import { checkNewBrandTouchCap, checkRecipientIsNotAPerson } from './brandGuards'
 import { readNewBrandTouchCounts } from './brandTouchCounts'
 import { discardIntroductionsToRecipientsWhoKnowUs } from './staleIntroductions'
+import { refreshPlainIntroductions } from './refreshIntroductions'
 import { releaseDraftsNoOnlineMacHolds } from './unheldRelease'
 import { discardWaitingDraftsToRetiredRecipients } from './retiredRecipientDrafts'
 import { CHECKS_PER_PASS, checkRecipient, discardDraftsToUnassociated, type CheckBudget } from './recipientCheck'
@@ -312,6 +313,18 @@ export async function runOutreach(): Promise<PlanSummary> {
     log.alarm('releasing drafts for accounts no online Mac holds failed — rotation still skips those accounts', {
       error: describeError(err),
     })
+  }
+
+  /* Waiting plain introductions take the personalised wording too (23 Dec) — see the module. */
+  if (!env.DRY_RUN) {
+    try {
+      const refreshed = await refreshPlainIntroductions({ settings, actor: 'planner', budget: checkBudget, now })
+      if (refreshed.rewritten > 0 || refreshed.left > 0) {
+        log.info('rewrote waiting introductions in the personalised wording', { ...refreshed })
+      }
+    } catch (err) {
+      log.alarm('rewriting waiting introductions failed — they keep the plain wording', { error: describeError(err) })
+    }
   }
 
   /**

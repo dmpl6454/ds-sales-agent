@@ -72,6 +72,7 @@
     "ig:purge-watch-drafts": "tsx src/scripts/purge-watch-drafts.ts",
     "ig:clear-bulk-labels": "tsx src/scripts/clear-bulk-labels.ts",
     "ig:audit-targets": "tsx src/scripts/audit-targets.ts",
+    "ig:wording": "tsx src/scripts/wording.ts",
     "ig:find-names": "tsx src/scripts/findNames.ts",
     "ig:find-official": "tsx src/scripts/find-official.ts",
     "ig:reaudit": "tsx src/scripts/reaudit.ts",
